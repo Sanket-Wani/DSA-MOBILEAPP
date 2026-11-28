@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FileLoggedInScreen } from '@/features/fileLoggedIn/FileLoggedInScreen';
@@ -695,6 +695,103 @@ describe('Journey tracker and Log in note', () => {
     await renderScreen([makeFile(1)]);
     const edit = screen.getByRole('button', { name: 'Edit file 26HL0001' });
     expect(within(edit).queryByText('Edit')).toBeNull();
+  });
+});
+
+describe('notes are kept on the server (shared with the web)', () => {
+  const SERVER_NOTES = {
+    documents: {
+      people: [{ id: 1, name: '', docs: [true, true, true] }],
+      nextId: 2,
+      loan: [true, true, true, true],
+    },
+    'queries:PD': { items: [], completed: true },
+    'queries:Legal': { items: [], completed: true },
+    'queries:Valuation': { items: [], completed: true },
+    'queries:Final': { items: [], completed: false, amount: '5,00,000' },
+    disbursement: {
+      sanction: 500000,
+      locked: true,
+      entries: [{ id: 'd1', date: '2026-11-28', amount: 250000 }],
+    },
+  };
+
+  const mount = async (backend: FakeBackend) => {
+    mockBackend = backend;
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    });
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <SafeAreaProvider initialMetrics={metrics}>
+          <FileLoggedInScreen />
+        </SafeAreaProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Demo Company 1');
+    // wait for the notes to arrive before touching anything
+    await waitFor(() =>
+      expect(backend.callsTo('GET', '/api/file-notes').length).toBeGreaterThan(0),
+    );
+    await act(async () => {});
+    await openAll();
+    return view;
+  };
+
+  it('shows the state the server holds, the same as the web does', async () => {
+    const backend = makeBackend([makeFile(1)]);
+    backend.notes['26-HL-0001'] = SERVER_NOTES;
+    await mount(backend);
+
+    await waitFor(() => expect(StyleOf(node('Login')).backgroundColor).toBe(GREEN));
+    expect(mockBackend.callsTo('GET', '/api/file-notes')[0]?.params).toEqual({
+      file_ids: '26-HL-0001',
+    });
+    // Final amount entered -> Sanction done and Disbursement open; half disbursed -> pending (red)
+    expect(StyleOf(node('Sanction')).backgroundColor).toBe(GREEN);
+    expect(journeyTab('Disbursement')).toBeEnabled();
+    expect(badgeColor('Disbursement')).toBe(RED);
+    await tapStage('Disbursement');
+    const summary = screen.getByLabelText('Disbursement Summary');
+    expect(within(summary).getAllByText('2,50,000')).toHaveLength(2); // disbursed and pending
+  });
+
+  it('saves only what changed, a moment after the change', async () => {
+    const backend = makeBackend([makeFile(1)]);
+    await mount(backend);
+    expect(backend.callsTo('PUT', '/api/file-notes')).toHaveLength(0); // untouched: nothing saved
+
+    await tapStage('Legal');
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Completed' }));
+    await waitFor(() => expect(backend.notes['26-HL-0001']?.['queries:Legal']).toBeDefined(), {
+      timeout: 3000,
+    });
+    expect(backend.notes['26-HL-0001']?.['queries:Legal']).toMatchObject({ completed: true });
+    // only what changed was sent
+    expect(backend.callsTo('PUT', '/api/file-notes').map((c) => c.path)).toEqual([
+      '/api/file-notes/26-HL-0001/queries%3ALegal',
+    ]);
+  });
+
+  it('retries a save that failed at the next change', async () => {
+    const backend = makeBackend([makeFile(1)]);
+    await mount(backend);
+    backend.failNext.set('PUT /api/file-notes/26-HL-0001/queries%3ALegal', {
+      status: 500,
+      body: { error: 'boom' },
+    });
+    await tapStage('Legal');
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Completed' }));
+    await waitFor(() => expect(backend.callsTo('PUT', '/api/file-notes')).toHaveLength(1), {
+      timeout: 3000,
+    });
+    expect(backend.notes['26-HL-0001']).toBeUndefined(); // the failed save stored nothing
+
+    await press('+ Add query');
+    await type('New query', 'Salary slip');
+    await waitFor(() => expect(backend.notes['26-HL-0001']?.['queries:Legal']).toBeDefined(), {
+      timeout: 3000,
+    });
   });
 });
 

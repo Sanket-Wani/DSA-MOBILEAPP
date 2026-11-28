@@ -17,13 +17,12 @@ import { NotePad } from './components/NotePad';
 import { PanelHeader } from './components/PanelHeader';
 import { WelcomeHeader } from './components/WelcomeHeader';
 import { formFromRecord, newFormState, type FormState } from './formState';
-import { useFileList, useMasterData, useOpenFile } from './hooks';
+import { useFileList, useFileNotes, useMasterData, useOpenFile } from './hooks';
 import { SIZE } from './layout';
 import { loadNoteFonts } from './noteFont';
 import { FILE_TABS, statusesFor, type FileTab, type LostChip } from './tabs';
 import { combineTaps, insideAll, useOutsideTap } from './useOutsideTap';
 import type { LoginTab } from './journey';
-import { EMPTY_NOTE, type NoteData } from './notepad';
 
 type Entry =
   | { mode: 'none' }
@@ -56,13 +55,14 @@ export function FileLoggedInScreen() {
     statuses: statusesFor(tab, chip),
   });
   const openFile = useOpenFile();
+  // Notepads live on the server (shared with the web); this loads and saves them.
+  const { noteOf, setNote } = useFileNotes((list.data?.files ?? []).map((f) => f.id));
 
   const [entry, setEntry] = useState<Entry>({ mode: 'none' });
   // Records whose details are open (a record shows only its summary until tapped).
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, NoteData>>({});
   // Only one note is open at a time: which card, and which of its two notes.
   const [openNote, setOpenNote] = useState<{ id: string; kind: NoteKind } | null>(null);
 
@@ -79,8 +79,6 @@ export function FileLoggedInScreen() {
   };
 
   const masterData = master.data;
-  const noteOf = (id: string) => notes[id] ?? EMPTY_NOTE;
-  const setNote = (id: string, next: NoteData) => setNotes((prev) => ({ ...prev, [id]: next }));
   const creating = entry.mode === 'new';
   const total = list.data?.total ?? 0;
 

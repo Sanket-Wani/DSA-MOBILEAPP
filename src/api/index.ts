@@ -2,6 +2,7 @@ export * from './client';
 export * from './errors';
 export * from './health';
 export * from './files';
+export * from './fileNotes';
 export * from './masterData';
 export * from './reports';
 export * from './accounts';

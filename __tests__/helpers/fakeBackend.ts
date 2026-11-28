@@ -157,6 +157,8 @@ export type FakeBackend = {
     /** The response of the next statement upload (default: 200 success). */
     statement: { status: number; body: unknown };
   };
+  /** File notes by file id, then key (`/api/file-notes`). */
+  notes: Record<string, Record<string, unknown>>;
   /** Master-data lists served by the fake; tests may empty them. */
   master: { products: unknown[]; salesMembers: unknown[]; banks: unknown[]; firms: unknown[] };
   /** `"METHOD /path"` -> status; the next matching request fails once with that status. */
@@ -220,6 +222,7 @@ export function makeBackend(initial: FakeFile[] = []): FakeBackend {
       },
     },
     master: { products: PRODUCTS, salesMembers: SALES, banks: BANKS, firms: FIRMS },
+    notes: {} as Record<string, Record<string, unknown>>,
     failNext: new Map<string, { status: number; body: unknown }>(),
   } as unknown as FakeBackend;
   let created = 100;
@@ -254,6 +257,20 @@ export function makeBackend(initial: FakeFile[] = []): FakeBackend {
         undefined,
         respond(config, injected.status, injected.body),
       );
+    }
+
+    if (method === 'GET' && path === '/api/file-notes') {
+      const ids = String((config.params as { file_ids?: string })?.file_ids ?? '').split(',');
+      const notes = Object.fromEntries(
+        ids.filter((id) => backend.notes[id]).map((id) => [id, backend.notes[id]]),
+      );
+      return respond(config, 200, { notes });
+    }
+    const noteMatch = /^\/api\/file-notes\/([^/]+)\/([^/]+)$/.exec(path);
+    if (method === 'PUT' && noteMatch) {
+      const [, id, noteKey] = noteMatch.map(decodeURIComponent);
+      (backend.notes[id!] ??= {})[noteKey!] = (body as { data: unknown }).data;
+      return respond(config, 200, { success: true });
     }
 
     if (method === 'GET' && path === '/api/products')
