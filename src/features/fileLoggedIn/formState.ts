@@ -152,3 +152,15 @@ export const deletedMessage = (id: string) => `File "${id}" deleted successfully
 
 /** File id as the web shows it: without hyphens. */
 export const displayFileId = (id: string) => String(id).replace(/-/g, '');
+
+/** The product code on a file's tile: the server's acronym ("BL"), else the product name's initials. */
+export const productCode = (file: { product_acronym: string; product_name: string }): string =>
+  file.product_acronym ||
+  file.product_name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .slice(0, 3)
+    .join('')
+    .toUpperCase() ||
+  'FL';

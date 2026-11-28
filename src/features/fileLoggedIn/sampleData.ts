@@ -105,17 +105,23 @@ export function withSampleMaster(master: MasterData): MasterData {
 
 export type ListWithSampleFlag = FileListResult & { isSample: boolean };
 
-/** The real result, or the samples when the backend has no files at all (no search or filter). */
+/**
+ * The real result, or the samples when the backend has no files at all (no search or filter).
+ * Samples are filtered by the tab's statuses too, so a sample never shows under the wrong tab.
+ */
 export function withSampleFiles(
   result: FileListResult,
   params: FileListParams,
 ): ListWithSampleFlag {
   const unfiltered = !params.search.trim() && params.firmId === 'All' && params.bankId === 'All';
-  if (samplesEnabled() && unfiltered && result.total === 0) {
+  const samples = SAMPLE_FILES.filter(
+    (f) => !params.statuses || params.statuses.includes(f.status),
+  );
+  if (samplesEnabled() && unfiltered && result.total === 0 && samples.length > 0) {
     return {
-      files: SAMPLE_FILES.slice((params.page - 1) * FILES_PAGE_SIZE, params.page * FILES_PAGE_SIZE),
-      total: SAMPLE_FILES.length,
-      totalPages: Math.max(1, Math.ceil(SAMPLE_FILES.length / FILES_PAGE_SIZE)),
+      files: samples.slice((params.page - 1) * FILES_PAGE_SIZE, params.page * FILES_PAGE_SIZE),
+      total: samples.length,
+      totalPages: Math.max(1, Math.ceil(samples.length / FILES_PAGE_SIZE)),
       isSample: true,
     };
   }

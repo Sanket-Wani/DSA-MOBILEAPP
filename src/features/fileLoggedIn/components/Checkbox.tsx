@@ -1,10 +1,9 @@
 import { Check } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Text } from '@/design/components';
-
 import { palette } from '../palette';
 import { SIZE } from '../layout';
+import { NoteText } from './NoteText';
 
 export type CheckboxProps = {
   checked: boolean;
@@ -29,11 +28,16 @@ export function Checkbox({
   ink = palette.ink,
 }: CheckboxProps) {
   const box = (
-    <View style={[styles.box, checked && styles.boxOn, disabled && styles.boxDisabled]}>
-      {checked ? <Check size={12} color="#ffffff" strokeWidth={3} /> : null}
+    <View style={[styles.box, disabled && styles.boxDisabled]}>
+      {/* A hand-drawn tick that runs past the box, as on the web notepad. */}
+      {checked ? (
+        <Check size={22} color={palette.link} strokeWidth={2.6} style={styles.tick} />
+      ) : null}
     </View>
   );
-  const caption = text ? <Text style={{ color: ink, fontSize: SIZE.text }}>{text}</Text> : null;
+  const caption = text ? (
+    <NoteText style={{ color: ink, fontSize: SIZE.text }}>{text}</NoteText>
+  ) : null;
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -57,12 +61,13 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 4,
-    borderWidth: 1.5,
+    borderWidth: 1.6,
     borderColor: palette.link,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    backgroundColor: 'transparent',
+    overflow: 'visible',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  boxOn: { backgroundColor: palette.link },
+  tick: { position: 'absolute', top: -7, left: 1 },
   boxDisabled: { opacity: 0.5 },
 });

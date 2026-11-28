@@ -4,7 +4,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FileLoggedInScreen } from '@/features/fileLoggedIn/FileLoggedInScreen';
 
+import { FILE_TABS } from '@/features/fileLoggedIn/tabs';
+import * as upload from '@/lib/upload';
+
 import { makeBackend, makeFile, type FakeBackend } from '../helpers/fakeBackend';
+
+const IN_PROCESS = FILE_TABS[0]!.statuses.join(',');
 
 let mockBackend: FakeBackend;
 
@@ -32,7 +37,14 @@ const metrics = {
   insets: { top: 47, left: 0, right: 0, bottom: 34 },
 };
 
-async function renderScreen(files = Array.from({ length: 12 }, (_, i) => makeFile(i + 1))) {
+/**
+ * A record shows only its summary until tapped. Small lists are opened here so a test can reach
+ * Edit and the journey; the 12-record default stays closed (pagination tests).
+ */
+async function renderScreen(
+  files = Array.from({ length: 12 }, (_, i) => makeFile(i + 1)),
+  expand = files.length <= 3,
+) {
   mockBackend = makeBackend(files);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
@@ -45,7 +57,17 @@ async function renderScreen(files = Array.from({ length: 12 }, (_, i) => makeFil
     </QueryClientProvider>,
   );
   await screen.findByText('Demo Company 1');
+  if (expand) await openAll();
 }
+
+/** Opens the details of every record on screen. */
+async function openAll() {
+  for (const b of screen.queryAllByRole('button', { name: /^Show details of/ })) {
+    await fireEvent.press(b);
+  }
+}
+const openCard = (company: string) =>
+  fireEvent.press(screen.getByRole('button', { name: `Show details of ${company}` }));
 
 const press = (name: string | RegExp, index = 0) =>
   fireEvent.press(screen.getAllByRole('button', { name })[index]!);
@@ -57,8 +79,30 @@ const pick = async (field: string, option: string, index = 0) => {
 };
 
 describe('list', () => {
+  it('shows only the summary until a record is tapped, then its details', async () => {
+    await renderScreen();
+    const card0 = screen.getByLabelText('File 26HL0001, Demo Company 1, Home Loan');
+    expect(within(card0).getByText('Demo Company 1')).toBeOnTheScreen();
+    expect(within(card0).getByText('Firm: Mavin Credits')).toBeOnTheScreen();
+    expect(within(card0).getByText('HDFC Bank')).toBeOnTheScreen();
+    expect(within(card0).queryByText('Client: Client 1')).toBeNull();
+    expect(within(card0).queryByRole('button', { name: /^Edit file/ })).toBeNull();
+    expect(within(card0).queryByLabelText('File journey')).toBeNull();
+
+    await openCard('Demo Company 1');
+    expect(within(card0).getByText('Client: Client 1')).toBeOnTheScreen();
+    expect(within(card0).getByRole('button', { name: /^Edit file/ })).toBeOnTheScreen();
+    expect(within(card0).getByLabelText('File journey')).toBeOnTheScreen();
+    // another record stays closed
+    expect(screen.queryAllByLabelText('File journey')).toHaveLength(1);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Hide details of Demo Company 1' }));
+    expect(within(card0).queryByText('Client: Client 1')).toBeNull();
+  });
+
   it('shows the web blocks for each record', async () => {
     await renderScreen();
+    await openCard('Demo Company 1');
     const card = screen.getByLabelText('File 26HL0001, Demo Company 1, Home Loan');
     for (const text of [
       'Home Loan',
@@ -72,13 +116,14 @@ describe('list', () => {
     ]) {
       expect(within(card).getAllByText(text).length).toBeGreaterThan(0);
     }
-    expect(within(card).getByText('Mavin Credits (C1)')).toBeOnTheScreen();
+    expect(within(card).getByText('Code: C1')).toBeOnTheScreen();
     expect(within(card).getByText('GSTN: 27ABCDE1001F1Z5')).toBeOnTheScreen();
     expect(within(card).getByRole('button', { name: 'Edit file 26HL0001' })).toBeOnTheScreen();
   });
 
   it('falls back to "Unregistered" and shows Source only when present', async () => {
     await renderScreen();
+    await openCard('Demo Company 2');
     const two = screen.getByLabelText('File 26HL0002, Demo Company 2, Home Loan');
     expect(within(two).getByText('GSTN: Unregistered')).toBeOnTheScreen();
     expect(within(two).queryByText(/Source:/)).toBeNull();
@@ -91,7 +136,7 @@ describe('list', () => {
     expect(mockBackend.callsTo('GET', '/api/files')[0]?.params).toMatchObject({
       page: 1,
       limit: 10,
-      status: 'All',
+      status: IN_PROCESS,
     });
     expect(screen.getByText(/records/)).toHaveTextContent('Showing 1 to 10 of 12 records');
     expect(screen.queryByText('Demo Company 11')).toBeNull();
@@ -107,47 +152,17 @@ describe('list', () => {
     expect(screen.queryByText(/records/)).toBeNull();
   });
 
-  it('searches (debounced), resets to page 1 and can be cleared', async () => {
+  it('has no search box or Firm / Bank filters', async () => {
     await renderScreen();
-    await press('Next page');
-    await screen.findByText('Demo Company 11');
-
-    await type('Search files', 'Company 12');
-    await waitFor(() =>
-      expect(mockBackend.callsTo('GET', '/api/files').at(-1)?.params).toMatchObject({
-        search: 'Company 12',
-        page: 1,
-      }),
-    );
-    expect(await screen.findByText('Demo Company 12')).toBeOnTheScreen();
-    expect(screen.queryByText('Demo Company 1')).toBeNull();
-
-    await press('Clear');
-    expect(await screen.findByText('Demo Company 1')).toBeOnTheScreen();
-  });
-
-  it('filters by firm and bank, resetting the page', async () => {
-    await renderScreen([
-      makeFile(1),
-      makeFile(2, {
-        firm_id: 2,
-        firm_name: 'Vinayak Associates',
-        bank_id: 2,
-        bank_name: 'ICICI Bank',
-      }),
-    ]);
-    await pick('Firm', 'Vinayak Associates');
-    await waitFor(() => expect(screen.queryByText('Demo Company 1')).toBeNull());
-    expect(screen.getByText('Demo Company 2')).toBeOnTheScreen();
-    expect(mockBackend.callsTo('GET', '/api/files').at(-1)?.params).toMatchObject({
-      firm_id: '2',
-      page: 1,
+    expect(screen.queryByLabelText('Search files')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Firm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bank' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New File Entry' })).toBeOnTheScreen();
+    expect(mockBackend.callsTo('GET', '/api/files')[0]?.params).toMatchObject({
+      search: '',
+      firm_id: 'All',
+      bank_id: 'All',
     });
-
-    await pick('Firm', 'All Firms');
-    await pick('Bank', 'HDFC Bank');
-    await waitFor(() => expect(screen.queryByText('Demo Company 2')).toBeNull());
-    expect(mockBackend.callsTo('GET', '/api/files').at(-1)?.params).toMatchObject({ bank_id: '1' });
   });
 
   it('shows the empty state with the web hints', async () => {
@@ -215,7 +230,7 @@ describe('empty master data', () => {
   it('shows options when the lists have data', async () => {
     await renderScreen();
     await press('New File Entry');
-    await press('Bank', 1);
+    await press('Bank');
     expect(screen.getByRole('radio', { name: 'HDFC Bank' })).toBeOnTheScreen();
     expect(screen.queryByText(/options are set up yet/)).toBeNull();
   });
@@ -289,7 +304,7 @@ describe('New File Entry', () => {
     await fillValid();
     await type('GSTN', '27abcde1234f1z5');
     await pick('Sales member', 'Sunita Rao');
-    await pick('Bank', 'ICICI Bank', 1); // index 1: the form's Bank (0 is the toolbar filter)
+    await pick('Bank', 'ICICI Bank');
     await press('Save');
 
     expect(await screen.findByText(/created successfully/)).toBeOnTheScreen();
@@ -349,6 +364,11 @@ describe('Edit', () => {
     expect(screen.getByText('Editing')).toBeOnTheScreen();
     expect(screen.getByLabelText('Company name').props.value).toBe('Demo Company 1');
     expect(screen.getByLabelText('File id').props.value).toBe('26HL0001');
+    // The form sits inside the file's own card (in place), stacked, with the journey still there.
+    const card = screen.getByLabelText('File 26HL0001, Demo Company 1, Home Loan');
+    expect(within(card).getByLabelText('Edit file form')).toBeOnTheScreen();
+    expect(within(card).getByLabelText('Company name')).toBeOnTheScreen();
+    expect(within(card).getByRole('button', { name: /^Documents/ })).toBeOnTheScreen();
     // The other record is still a normal card.
     expect(screen.getByLabelText('File 26HL0002, Demo Company 2, Home Loan')).toBeOnTheScreen();
 
@@ -400,38 +420,86 @@ describe('Edit', () => {
   });
 });
 
-describe('Log in note', () => {
+/** Journey tabs (icon-only buttons): "<Label> · <State>" or "<Label> (<reason>)". */
+const journeyTab = (label: string, index = 0) =>
+  screen.getAllByRole('button', { name: new RegExp(`^${label} (·|\\()`) })[index]!;
+const tapStage = (label: string, index = 0) => fireEvent.press(journeyTab(label, index));
+const node = (title: string, index = 0) =>
+  screen.getAllByTestId(`journey-node-${title}`, { includeHiddenElements: true })[index]!;
+const badgeColor = (label: string, index = 0) =>
+  StyleOf(within(journeyTab(label, index)).getByTestId('journey-badge')).backgroundColor;
+const GREEN = '#2f9e57';
+const RED = '#d23f38';
+
+/** Completes Documents, Personal Discussion, Valuation and Legal of the first file (unlocks Sanction). */
+async function completeLogin() {
+  await tapStage('Documents');
+  for (const d of ['Aadhar Card', 'PAN Card', 'GSTN']) {
+    await fireEvent.press(screen.getByRole('checkbox', { name: `${d} (Borrower)` }));
+  }
+  for (const d of [
+    'Bank Statement (last 6 months)',
+    'Income Tax Returns (last 2 years)',
+    'Property Title Deed',
+    'Salary Slips / Business Proof',
+  ]) {
+    await fireEvent.press(screen.getByRole('checkbox', { name: d }));
+  }
+  for (const t of ['Personal Discussion', 'Legal', 'Valuation']) {
+    await tapStage(t);
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Completed' }));
+  }
+  await tapStage('Valuation'); // close the note
+}
+
+/** Completes Sanction (in-principle and final amounts) of the first file and closes the note. */
+async function completeSanction(final: string) {
+  await completeLogin();
+  await tapStage('Status');
+  await type('Final sanction amount', final);
+  await tapStage('Status'); // close the note
+}
+
+describe('Journey tracker and Log in note', () => {
   const open = async () => {
     await renderScreen([makeFile(1), makeFile(2)]);
-    await press('Log in');
+    await tapStage('Documents');
   };
-  const tab = (name: string) => screen.getByRole('tab', { name });
 
-  it('opens the note with six titles and Documents selected; one note at a time', async () => {
-    await open();
-    expect(screen.getByLabelText('Log in note')).toBeOnTheScreen();
-    for (const t of [
-      'Documents',
-      'Login',
-      'Personal Discussion',
-      'Legal',
-      'Valuation',
-      'Sanction',
-    ]) {
-      expect(tab(t)).toBeOnTheScreen();
+  it('shows the web journey: Login, Sanction and Disbursement, with only Login open', async () => {
+    await renderScreen([makeFile(1)]);
+    for (const t of ['Login', 'Sanction', 'Disbursement']) {
+      expect(screen.getByText(t)).toBeOnTheScreen();
     }
-    expect(tab('Documents').props.accessibilityState).toMatchObject({ selected: true });
-    expect(screen.getByText('Individual Documents')).toBeOnTheScreen();
-
-    await press('Log in', 1); // the second record's button
-    expect(screen.getAllByLabelText('Log in note')).toHaveLength(1);
-    await press('Log in', 1);
-    expect(screen.queryByLabelText('Log in note')).toBeNull();
+    for (const t of ['Documents', 'Personal Discussion', 'Valuation', 'Legal']) {
+      expect(journeyTab(t)).toBeEnabled();
+      expect(badgeColor(t)).toBe(RED);
+    }
+    expect(journeyTab('Status')).toBeDisabled();
+    expect(journeyTab('Disbursement')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Status (complete Login first)' })).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Disbursement (complete Sanction first)' }),
+    ).toBeOnTheScreen();
+    // node colours: Login pending (red), the others disabled (grey)
+    expect(StyleOf(node('Login')).borderColor).toBe(RED);
+    expect(StyleOf(node('Sanction')).borderColor).toBe('#cbd5e1');
+    expect(StyleOf(node('Disbursement')).borderColor).toBe('#cbd5e1');
+    // the old Log in / Disbursement buttons are gone
+    expect(screen.queryByRole('button', { name: 'Log in' })).toBeNull();
   });
 
-  it('shows Disbursement disabled', async () => {
+  it('opens only the tapped section under its heading; one note at a time; tapping again closes', async () => {
     await open();
-    expect(screen.getAllByRole('button', { name: 'Disbursement' })[0]).toBeDisabled();
+    expect(screen.getByLabelText('Log in note')).toBeOnTheScreen();
+    expect(screen.getByText('Individual Documents')).toBeOnTheScreen();
+    expect(screen.queryByRole('tab', { name: 'Legal' })).toBeNull(); // no title strip any more
+    expect(journeyTab('Documents').props.accessibilityState).toMatchObject({ selected: true });
+
+    await tapStage('Documents', 1); // the second record
+    expect(screen.getAllByLabelText('Log in note')).toHaveLength(1);
+    await tapStage('Documents', 1);
+    expect(screen.queryByLabelText('Log in note')).toBeNull();
   });
 
   it('adds and removes co-borrowers and ticks documents', async () => {
@@ -451,7 +519,6 @@ describe('Log in note', () => {
 
   it('marks a product document Submitted', async () => {
     await open();
-    // one "Submitted" is the column header; ticking a document adds the tag
     expect(screen.getAllByText('Submitted')).toHaveLength(1);
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Property Title Deed' }));
     expect(screen.getAllByText('Submitted')).toHaveLength(2);
@@ -459,7 +526,7 @@ describe('Log in note', () => {
 
   it('adds a query as you type, with the Document needed switch, and removes it', async () => {
     await open();
-    await fireEvent.press(tab('Personal Discussion'));
+    await tapStage('Personal Discussion');
     expect(screen.getByLabelText('Personal Discussion section')).toBeOnTheScreen();
     await press('+ Add query');
     await type('New query', 'Salary slip missing');
@@ -468,17 +535,19 @@ describe('Log in note', () => {
 
     expect(screen.getByText(/Salary slip missing/)).toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'No' })).toBeChecked();
-    // typed query keeps the PD dot red (progress) until Completed is ticked
+    // a typed query keeps the PD dot red until Completed is ticked
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Completed' }));
-    expect(tab('Personal Discussion').props.accessibilityHint).toBe('Completed');
+    await tapStage('Personal Discussion'); // close
+    expect(badgeColor('Personal Discussion')).toBe(GREEN);
 
+    await tapStage('Personal Discussion');
     await press('Remove query 1');
     expect(screen.queryByText(/Salary slip missing/)).toBeNull();
   });
 
   it('removes a query whose text is cleared', async () => {
     await open();
-    await fireEvent.press(tab('Legal'));
+    await tapStage('Legal');
     await press('+ Add query');
     await type('New query', 'x');
     await type('New query', '');
@@ -486,93 +555,146 @@ describe('Log in note', () => {
     expect(screen.queryByRole('button', { name: 'Remove query 1' })).toBeNull();
   });
 
-  it('Login panel: a single "Login complete" checkbox drives the Login dot', async () => {
-    await open();
-    await fireEvent.press(tab('Login'));
-    expect(tab('Login').props.accessibilityHint).toBe('Incomplete');
-    await fireEvent.press(screen.getByRole('checkbox', { name: 'Login complete' }));
-    expect(tab('Login').props.accessibilityHint).toBe('Completed');
+  it('Sanction is one Status tab: unlocked by Login, with the web status table', async () => {
+    await renderScreen([makeFile(1)]);
+    await completeLogin();
+    expect(StyleOf(node('Login')).backgroundColor).toBe(GREEN);
+    expect(journeyTab('Status')).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^In-principle Sanction/ })).toBeNull();
+
+    await tapStage('Status');
+    expect(screen.getByRole('header', { name: 'Status' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sanction section')).toBeOnTheScreen();
+    for (const label of [
+      'In-Principle Sanction',
+      'Final Sanction',
+      'Lost - Bank rejected',
+      'Lost - Client cancelled',
+      'Lost - Dropped',
+      'On hold',
+    ]) {
+      expect(screen.getByRole('radio', { name: label })).not.toBeChecked();
+    }
+    expect(screen.getAllByRole('button', { name: 'Upload letter' })).toHaveLength(2); // In-Principle and Final
   });
 
-  it('Sanction panel: In-principle amount and Final amount, grouped as typed', async () => {
-    await open();
-    await fireEvent.press(tab('Sanction'));
-    expect(screen.getByText('In-principle Sanction')).toBeOnTheScreen();
-    await type('In-principle amount :-', '1000000');
-    expect(screen.getByLabelText('In-principle amount :-').props.value).toBe('10,00,000');
-    expect(tab('Sanction').props.accessibilityHint).toBe('Incomplete');
+  it('picking a status turns the Status dot green but not the Sanction node; Final amount does', async () => {
+    await renderScreen([makeFile(1)]);
+    await completeLogin();
+    expect(badgeColor('Status')).toBe(RED);
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Final' }));
-    expect(screen.getByText('Final Sanction')).toBeOnTheScreen();
-    await type('Final sanction amount :-', '900000');
-    expect(tab('Sanction').props.accessibilityHint).toBe('Completed');
+    await tapStage('Status');
+    await fireEvent.press(screen.getByRole('radio', { name: 'In-Principle Sanction' }));
+    expect(screen.getByRole('radio', { name: 'In-Principle Sanction' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Lost - Dropped' }));
+    expect(screen.getByRole('radio', { name: 'In-Principle Sanction' })).not.toBeChecked(); // one at a time
+    await tapStage('Status'); // close
+    expect(badgeColor('Status')).toBe(GREEN);
+    expect(StyleOf(node('Sanction')).backgroundColor).not.toBe(GREEN);
+    expect(journeyTab('Disbursement')).toBeDisabled();
+
+    await tapStage('Status');
+    await type('Final sanction amount', '1000000');
+    expect(screen.getByLabelText('Final sanction amount').props.value).toBe('10,00,000');
+    await tapStage('Status'); // close
+    expect(StyleOf(node('Sanction')).backgroundColor).toBe(GREEN);
+    expect(journeyTab('Disbursement')).toBeEnabled();
 
     // above the cap is ignored
-    await type('Final sanction amount :-', '10,00,00,001');
-    expect(screen.getByLabelText('Final sanction amount :-').props.value).toBe('9,00,000');
+    await tapStage('Status');
+    await type('Final sanction amount', '10,00,00,001');
+    expect(screen.getByLabelText('Final sanction amount').props.value).toBe('10,00,000');
   });
 
-  it('Documents tab lists queries from other tabs and ticking them updates that stage', async () => {
+  it('keeps only the name of a chosen letter, and offers Replace letter', async () => {
+    jest.spyOn(upload, 'pickFileName').mockResolvedValueOnce('sanction-letter.pdf');
+    await renderScreen([makeFile(1)]);
+    await completeLogin();
+    await tapStage('Status');
+    await press('Upload letter', 0);
+    expect(await screen.findByText('sanction-letter.pdf')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Replace letter' })).toBeOnTheScreen();
+    expect(mockBackend.calls.filter((c) => c.method !== 'GET')).toHaveLength(0); // nothing uploaded
+  });
+
+  it('takes a reason for a lost or on-hold status and queries for In-Principle', async () => {
+    await renderScreen([makeFile(1)]);
+    await completeLogin();
+    await tapStage('Status');
+    await type('On hold reason', 'Waiting for client');
+    expect(screen.getByLabelText('On hold reason').props.value).toBe('Waiting for client');
+    await type('Lost - Bank rejected reason', 'Low score');
+    expect(screen.getByLabelText('On hold reason').props.value).toBe('Waiting for client');
+
+    await press('+ Add query');
+    await type('New query', 'Need ITR');
+    await fireEvent(screen.getByLabelText('New query'), 'submitEditing');
+    expect(screen.getByRole('button', { name: '+ Add query (1)' })).toBeOnTheScreen();
+    // the query is listed under Documents > Query
+    await tapStage('Documents');
+    expect(screen.getByRole('checkbox', { name: 'Need ITR (Sanction)' })).toBeOnTheScreen();
+  });
+
+  it('Documents lists queries from other sections and ticking them updates that stage', async () => {
     await open();
-    await fireEvent.press(tab('Valuation'));
+    await tapStage('Valuation');
     await press('+ Add query');
     await type('New query', 'Get valuation report');
     await fireEvent(screen.getByLabelText('New query'), 'submitEditing');
 
-    await fireEvent.press(tab('Documents'));
+    await tapStage('Documents');
     const box = screen.getByRole('checkbox', { name: 'Get valuation report (Valuation)' });
     await fireEvent.press(box);
     expect(
       screen.getByRole('checkbox', { name: 'Get valuation report (Valuation)' }),
     ).toBeChecked();
     // Last open query ticked -> Valuation's Completed is ticked too
-    await fireEvent.press(tab('Valuation'));
+    await tapStage('Valuation');
     expect(screen.getByRole('checkbox', { name: 'Completed' })).toBeChecked();
-    expect(tab('Valuation').props.accessibilityHint).toBe('Completed');
   });
 
-  it('turns the Log in button green only when every title is complete', async () => {
-    await open();
-    const color = () =>
-      StyleOf(screen.getAllByRole('button', { name: 'Log in' })[0]!).backgroundColor;
-    expect(color()).toBe('#d23f38');
-
-    // Documents: tick everything on the first (Borrower) column and the four product documents
-    for (const d of ['Aadhar Card', 'PAN Card', 'GSTN']) {
-      await fireEvent.press(screen.getByRole('checkbox', { name: `${d} (Borrower)` }));
-    }
-    for (const d of [
-      'Bank Statement (last 6 months)',
-      'Income Tax Returns (last 2 years)',
-      'Property Title Deed',
-      'Salary Slips / Business Proof',
-    ]) {
-      await fireEvent.press(screen.getByRole('checkbox', { name: d }));
-    }
-    await fireEvent.press(tab('Login'));
-    await fireEvent.press(screen.getByRole('checkbox', { name: 'Login complete' }));
-    for (const t of ['Personal Discussion', 'Legal', 'Valuation']) {
-      await fireEvent.press(tab(t));
-      await fireEvent.press(screen.getByRole('checkbox', { name: 'Completed' }));
-    }
-    expect(color()).toBe('#d23f38');
-    await fireEvent.press(tab('Sanction'));
-    await type('In-principle amount :-', '5000');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Final' }));
-    await type('Final sanction amount :-', '4000');
-    expect(color()).toBe('#2f9e57');
+  it('the Login node turns green only when all four Login sections are complete', async () => {
+    await renderScreen([makeFile(1), makeFile(2)]);
+    expect(StyleOf(node('Login')).borderColor).toBe(RED);
+    await completeLogin();
+    expect(StyleOf(node('Login')).backgroundColor).toBe(GREEN);
+    expect(StyleOf(node('Login', 1)).borderColor).toBe(RED); // file 2 untouched
   });
 
-  it('keeps each file’s note data separate and sends nothing to the server', async () => {
-    await open();
+  it('keeps each file note data separate and sends nothing to the server', async () => {
+    await renderScreen([makeFile(1), makeFile(2)]);
     const before = mockBackend.calls.length;
+    await tapStage('Documents');
     await press('+ Add Co-borrower');
-    await fireEvent.press(tab('Login'));
-    await fireEvent.press(screen.getByRole('checkbox', { name: 'Login complete' }));
-    await press('Log in', 1);
-    expect(tab('Login').props.accessibilityHint).toBe('Incomplete'); // file 2 is untouched
-    expect(mockBackend.calls.slice(before).filter((c) => c.method !== 'GET')).toHaveLength(0);
+    await tapStage('Documents', 1);
+    expect(screen.queryByLabelText('Co-borrower 1 name')).toBeNull(); // file 2 is untouched
     expect(mockBackend.calls.slice(before)).toHaveLength(0);
+  });
+
+  it('the yellow close button on the strip closes the note, for both notes', async () => {
+    await renderScreen([makeFile(1)]);
+    await tapStage('Documents');
+    expect(screen.getByLabelText('Log in note')).toBeOnTheScreen();
+    await press('Close notepad');
+    expect(screen.queryByLabelText('Log in note')).toBeNull();
+
+    await completeSanction('1000');
+    await tapStage('Disbursement');
+    expect(screen.getByLabelText('Disbursement note')).toBeOnTheScreen();
+    await press('Close notepad');
+    expect(screen.queryByLabelText('Disbursement note')).toBeNull();
+  });
+
+  it('writes the section name as the note heading', async () => {
+    await renderScreen([makeFile(1)]);
+    await tapStage('Personal Discussion');
+    expect(screen.getByRole('header', { name: 'Personal Discussion' })).toBeOnTheScreen();
+  });
+
+  it('shows Edit as a small icon-only button', async () => {
+    await renderScreen([makeFile(1)]);
+    const edit = screen.getByRole('button', { name: 'Edit file 26HL0001' });
+    expect(within(edit).queryByText('Edit')).toBeNull();
   });
 });
 
@@ -595,13 +717,11 @@ describe('dropdown menu and tap-outside', () => {
 
   it('opens a dropdown menu and closes it on a tap outside, without choosing', async () => {
     await renderScreen();
+    await press('New File Entry');
     await press('Firm');
     expect(screen.getByRole('radio', { name: 'Vinayak Associates' })).toBeOnTheScreen();
     await press('Close'); // the backdrop behind the menu
     expect(screen.queryByRole('radio', { name: 'Vinayak Associates' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Firm' })).toHaveAccessibilityValue({
-      text: 'All Firms',
-    });
   });
 
   it('closes the open edit form when you tap elsewhere, but not when you scroll', async () => {
@@ -642,7 +762,7 @@ describe('Log in note closes on a tap elsewhere', () => {
 
   it('closes on a tap outside the card, stays open for a scroll or a tap inside it', async () => {
     await renderScreen([makeFile(1), makeFile(2)]);
-    await press('Log in');
+    await tapStage('Documents');
     expect(screen.getByLabelText('Log in note')).toBeOnTheScreen();
 
     await touch(screen.getByText('Demo Company 2'), 100, 230); // scroll
@@ -657,93 +777,215 @@ describe('Log in note closes on a tap elsewhere', () => {
 });
 
 describe('Disbursement note', () => {
-  const GREY = '#cbd5e1';
-  const RED = '#d23f38';
-  const GREEN = '#2f9e57';
-  const disbColor = () =>
-    StyleOf(screen.getAllByRole('button', { name: 'Disbursement' })[0]!).backgroundColor;
-  const tab = (name: string) => screen.getByRole('tab', { name });
+  const disbBadge = () => badgeColor('Disbursement');
 
-  const setFinal = async (amount: string) => {
-    await press('Log in');
-    await fireEvent.press(tab('Sanction'));
-    await fireEvent.press(screen.getByRole('tab', { name: 'Final' }));
-    await type('Final sanction amount :-', amount);
-    await press('Log in'); // close the Log in note
-  };
-
-  it('is disabled until a final sanction amount exists, then red', async () => {
+  it('is unavailable until Sanction is complete, then red while an amount is left', async () => {
     await renderScreen([makeFile(1)]);
-    expect(disbColor()).toBe(GREY);
-    expect(screen.getByRole('button', { name: 'Disbursement' })).toBeDisabled();
-    await setFinal('50000');
-    expect(screen.getByRole('button', { name: 'Disbursement' })).toBeEnabled();
-    expect(disbColor()).toBe(RED);
+    expect(journeyTab('Disbursement')).toBeDisabled();
+    await completeSanction('50000');
+    expect(journeyTab('Disbursement')).toBeEnabled();
+    expect(disbBadge()).toBe(RED);
+    expect(StyleOf(node('Sanction')).backgroundColor).toBe(GREEN);
   });
 
-  it('shows the total and remaining, records entries, and turns green when fully disbursed', async () => {
+  it('shows the summary, the chart and the Date / Amount records with no Invoice column', async () => {
     await renderScreen([makeFile(1)]);
-    await setFinal('50000');
-    await press('Disbursement');
-    expect(screen.getByLabelText('Disbursement note')).toBeOnTheScreen();
-    expect(screen.getAllByText('50,000').length).toBeGreaterThanOrEqual(2); // total and remaining
+    await completeSanction('50000');
+    await tapStage('Disbursement');
+    const summary = screen.getByLabelText('Disbursement Summary');
+    expect(within(summary).getByText('Total Sanctioned -')).toBeOnTheScreen();
+    expect(within(summary).getByText('Total Disbursed -')).toBeOnTheScreen();
+    expect(within(summary).getByText('Pending Disbursement -')).toBeOnTheScreen();
+    expect(within(summary).getAllByText('50,000')).toHaveLength(2); // sanctioned and pending
+    expect(within(summary).getByText('0')).toBeOnTheScreen(); // disbursed
+    expect(screen.getByLabelText('Not Disbursed')).toBeOnTheScreen();
 
-    await press('+ Add');
+    const records = screen.getByLabelText('Disbursement records');
+    expect(within(records).getByText('Date')).toBeOnTheScreen();
+    expect(within(records).getByText('Amount')).toBeOnTheScreen();
+    expect(within(records).queryByText(/Invoice/)).toBeNull();
+    expect(within(records).getByText('Total')).toBeOnTheScreen();
+    expect(within(records).getByRole('button', { name: 'Add Amount' })).toBeOnTheScreen();
+  });
+
+  it('records entries (saved on Enter), refuses more than is left, and turns green when fully disbursed', async () => {
+    await renderScreen([makeFile(1)]);
+    await completeSanction('50000');
+    await tapStage('Disbursement');
+
+    await press('Add Amount');
     await type('Amount', '20000');
     expect(screen.getByLabelText('Amount').props.value).toBe('20,000');
-    // saved as typed: remaining 30,000, total 20,000
-    expect(screen.getByText('30,000', { exact: true })).toBeOnTheScreen();
-    expect(disbColor()).toBe(RED);
-
-    // above what is left is refused with the web's message
     await fireEvent(screen.getByLabelText('Amount'), 'submitEditing');
-    await press('+ Add');
+    // saved: summary shows disbursed 20,000 and pending 30,000; the chart is partial
+    const summary = screen.getByLabelText('Disbursement Summary');
+    expect(within(summary).getByText('30,000')).toBeOnTheScreen();
+    expect(within(summary).getByText('20,000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Partially Disbursed')).toBeOnTheScreen();
+    expect(badgeColor('Disbursement')).toBe(RED);
+
+    // a keystroke past what is left is refused with the web's message and not accepted
+    await press('Add Amount');
     await type('Amount', '40000');
-    expect(await screen.findByText('Amount exceeds the remaining 30,000.')).toBeOnTheScreen();
+    expect(await screen.findByText('Only 30,000 is left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Amount').props.value).toBe('');
 
     await type('Amount', '30000');
     await fireEvent(screen.getByLabelText('Amount'), 'submitEditing');
-    expect(screen.queryByRole('button', { name: '+ Add' })).toBeNull(); // nothing left to add
-    expect(disbColor()).toBe(GREEN);
+    expect(screen.queryByRole('button', { name: 'Add Amount' })).toBeNull(); // nothing left to add
+    expect(screen.getByLabelText('Fully Disbursed')).toBeOnTheScreen();
+    await tapStage('Disbursement'); // close
+    expect(badgeColor('Disbursement')).toBe(GREEN);
+    expect(StyleOf(node('Disbursement')).backgroundColor).toBe(GREEN);
+  });
+
+  it('an entry is not saved until Enter, and an empty amount saves nothing', async () => {
+    await renderScreen([makeFile(1)]);
+    await completeSanction('1000');
+    await tapStage('Disbursement');
+    await press('Add Amount');
+    await type('Amount', '400');
+    expect(
+      within(screen.getByLabelText('Disbursement Summary')).getAllByText('1,000'),
+    ).toHaveLength(2); // sanctioned and pending: nothing saved yet
+    expect(screen.queryByRole('button', { name: /Edit entry/ })).toBeNull();
+
+    await type('Amount', '');
+    await fireEvent(screen.getByLabelText('Amount'), 'submitEditing');
+    expect(screen.queryByRole('button', { name: /Edit entry/ })).toBeNull();
   });
 
   it('locks the final sanction amount once a disbursement is recorded', async () => {
     await renderScreen([makeFile(1)]);
-    await setFinal('1000');
-    await press('Disbursement');
-    await press('+ Add');
+    await completeSanction('1000');
+    await tapStage('Disbursement');
+    await press('Add Amount');
     await type('Amount', '500');
     await fireEvent(screen.getByLabelText('Amount'), 'submitEditing');
 
-    await press('Log in');
-    await fireEvent.press(tab('Sanction'));
-    await fireEvent.press(screen.getByRole('tab', { name: 'Final' }));
-    expect(screen.getByLabelText('Final sanction amount :-').props.editable).toBe(false);
+    await tapStage('Status');
+    expect(screen.getByLabelText('Final sanction amount').props.editable).toBe(false);
   });
 
   it('edits and deletes an entry', async () => {
     await renderScreen([makeFile(1)]);
-    await setFinal('1000');
-    await press('Disbursement');
-    await press('+ Add');
+    await completeSanction('1000');
+    await tapStage('Disbursement');
+    await press('Add Amount');
     await type('Amount', '400');
     await fireEvent(screen.getByLabelText('Amount'), 'submitEditing');
 
     await press(/Edit entry .* 400/);
     await type('Amount', '700');
-    expect(screen.getByText('300', { exact: true })).toBeOnTheScreen(); // remaining
+    await fireEvent(screen.getByLabelText('Amount'), 'submitEditing');
+    expect(
+      within(screen.getByLabelText('Disbursement Summary')).getByText('300'),
+    ).toBeOnTheScreen(); // pending
+
+    await press(/Edit entry .* 700/);
     await press('Delete entry');
     expect(screen.queryByRole('button', { name: /Edit entry/ })).toBeNull();
-    expect(screen.getByText('+ Add')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Add Amount' })).toBeOnTheScreen();
   });
 
-  it('shows one note at a time and closes on a tap elsewhere', async () => {
+  it('shows one note at a time', async () => {
     await renderScreen([makeFile(1), makeFile(2)]);
-    await setFinal('1000');
-    await press('Disbursement');
+    await completeSanction('1000');
+    await tapStage('Disbursement');
     expect(screen.getAllByLabelText('Disbursement note')).toHaveLength(1);
-    await press('Log in');
+    await tapStage('Documents');
     expect(screen.queryByLabelText('Disbursement note')).toBeNull();
     expect(screen.getByLabelText('Log in note')).toBeOnTheScreen();
   });
+});
+
+describe('folder tabs (In-Process / Completed / Lost)', () => {
+  const mixed = () => [
+    makeFile(1, { company_name: 'Working Co', status: 'Sanction' }),
+    makeFile(2, { company_name: 'Done Co', status: 'Disburse' }),
+    makeFile(3, { company_name: 'Bank No Co', status: 'Rejected from Bank' }),
+    makeFile(4, { company_name: 'Client No Co', status: 'Cancelled' }),
+    makeFile(5, { company_name: 'Held Co', status: 'Hold' }),
+    makeFile(6, { company_name: 'Firm No Co', status: 'Qualification Issue (Rejected by Firm)' }),
+  ];
+  const tab = (name: string) => screen.getByRole('tab', { name });
+
+  it('shows the welcome header and the three tabs, In-Process first', async () => {
+    await renderMixedAndOpen('In-Process');
+    expect(await screen.findByText('Working Co')).toBeOnTheScreen();
+    expect(screen.getByText('Welcome Sanket')).toBeOnTheScreen();
+    expect(tab('In-Process')).toBeSelected();
+    expect(screen.getByText('In-Process leads')).toBeOnTheScreen();
+    expect(screen.queryByText('Done Co')).toBeNull();
+    expect(screen.queryByText('Bank No Co')).toBeNull();
+  });
+
+  it('Completed asks the server for disbursed statuses and shows them', async () => {
+    await renderMixedAndOpen('Completed');
+    expect(await screen.findByText('Done Co')).toBeOnTheScreen();
+    expect(screen.getByText('Completed leads')).toBeOnTheScreen();
+    expect(screen.queryByText('Working Co')).toBeNull();
+    expect(mockBackend.callsTo('GET', '/api/files').at(-1)?.params).toMatchObject({
+      status: 'Disburse,Disbursement,Approved',
+    });
+  });
+
+  it('Lost shows the four lost statuses and the chips narrow it', async () => {
+    await renderMixedAndOpen('Lost');
+    for (const n of ['Bank No Co', 'Client No Co', 'Held Co', 'Firm No Co'])
+      expect(await screen.findByText(n)).toBeOnTheScreen();
+    expect(screen.queryByText('Working Co')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Bank Rejected' }));
+    await waitFor(() => expect(screen.queryByText('Client No Co')).toBeNull());
+    expect(screen.getByText('Bank No Co')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Dropped' }));
+    expect(await screen.findByText('Held Co')).toBeOnTheScreen();
+    expect(screen.getByText('Firm No Co')).toBeOnTheScreen();
+    expect(screen.queryByText('Bank No Co')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Client Cancelled' }));
+    expect(await screen.findByText('Client No Co')).toBeOnTheScreen();
+    expect(screen.queryByText('Held Co')).toBeNull();
+  });
+
+  it('chips exist only on the Lost tab, and leaving Lost resets them', async () => {
+    await renderMixedAndOpen('Lost');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Dropped' }));
+    await fireEvent.press(tab('In-Process'));
+    expect(screen.queryByRole('radio', { name: 'Dropped' })).toBeNull();
+    await fireEvent.press(tab('Lost'));
+    expect(screen.getByRole('radio', { name: 'All' })).toBeChecked();
+  });
+
+  it('shows the status pill, product tile and the journey; Edit stays', async () => {
+    await renderMixedAndOpen('In-Process');
+    await fireEvent.press(screen.getByRole('button', { name: 'Show details of Working Co' }));
+    const card = screen.getByLabelText('File 26HL0001, Working Co, Home Loan');
+    expect(within(card).getAllByText('Sanction')).toHaveLength(2); // status pill + journey title
+    expect(within(card).getByText('HL', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(within(card).getByRole('button', { name: /^Edit file/ })).toBeOnTheScreen();
+    expect(within(card).getByText('Login')).toBeOnTheScreen();
+    expect(within(card).getByRole('button', { name: /^Documents/ })).toBeOnTheScreen();
+  });
+
+  it('never shows a phone number', async () => {
+    await renderMixedAndOpen('In-Process');
+    expect(screen.queryByText(/\d{10}/)).toBeNull();
+  });
+
+  async function renderMixedAndOpen(name: string) {
+    mockBackend = makeBackend(mixed());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <SafeAreaProvider initialMetrics={metrics}>
+          <FileLoggedInScreen />
+        </SafeAreaProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Working Co');
+    if (name !== 'In-Process') await fireEvent.press(tab(name));
+  }
 });

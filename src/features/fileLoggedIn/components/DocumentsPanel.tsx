@@ -1,6 +1,4 @@
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
-
-import { Text } from '@/design/components';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import {
   DOCUMENT_QUERY_COLUMNS,
@@ -23,6 +21,7 @@ import { RULE_HEIGHT, palette } from '../palette';
 
 import { Checkbox } from './Checkbox';
 import { LinkButton, PanelTitle, RemoveButton, RuleRow, SubmittedTag } from './panelParts';
+import { NoteInput, NoteText } from './NoteText';
 
 const NAME_COL = 104;
 const PERSON_COL = 140;
@@ -48,9 +47,9 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
   return (
     <View>
       <RuleRow>
-        <Text accessibilityRole="header" style={styles.title}>
+        <NoteText accessibilityRole="header" style={styles.title}>
           Individual Documents
-        </Text>
+        </NoteText>
         <View style={styles.push} />
         <LinkButton title="+ Add Co-borrower" onPress={() => setDocs(addPerson(docs))} />
       </RuleRow>
@@ -59,11 +58,11 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
         {/* Fixed Document column; the person columns scroll sideways beside it. */}
         <View style={styles.nameCol}>
           <View style={styles.head}>
-            <Text style={styles.headText}>Document</Text>
+            <NoteText style={styles.headText}>Document</NoteText>
           </View>
           {PERSON_DOCS.map((d) => (
             <View key={d} style={styles.cell}>
-              <Text style={styles.cellText}>{d}</Text>
+              <NoteText style={styles.cellText}>{d}</NoteText>
             </View>
           ))}
         </View>
@@ -72,13 +71,13 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
             <View key={p.id} style={styles.personCol}>
               <View style={styles.head}>
                 <View style={styles.nameField}>
-                  <TextInput
+                  <NoteInput
                     accessibilityLabel={`${roleLabel(n)} name`}
                     value={p.name}
                     onChangeText={(t) => setDocs(renamePerson(docs, p.id, t))}
                     style={styles.nameInput}
                   />
-                  <Text style={styles.nameLabel}>{roleLabel(n)}</Text>
+                  <NoteText style={styles.nameLabel}>{roleLabel(n)}</NoteText>
                   {n > 0 ? (
                     <View style={styles.removeAt}>
                       <RemoveButton
@@ -107,13 +106,13 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
 
       <PanelTitle>Product Documents</PanelTitle>
       <RuleRow>
-        <Text style={[styles.cellText, styles.flex, styles.bold]}>Document</Text>
-        <Text style={[styles.cellText, styles.bold]}>Submitted</Text>
+        <NoteText style={[styles.cellText, styles.flex, styles.bold]}>Document</NoteText>
+        <NoteText style={[styles.cellText, styles.bold]}>Submitted</NoteText>
       </RuleRow>
       {LOAN_DOCS.map((d, i) => (
         <RuleRow key={d}>
           <View style={[styles.flex, styles.docName]}>
-            <Text style={styles.cellText}>{d}</Text>
+            <NoteText style={styles.cellText}>{d}</NoteText>
             {docs.loan[i] ? <SubmittedTag /> : null}
           </View>
           <Checkbox
@@ -134,7 +133,7 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
             .map((c) => (
               <View key={c.key}>
                 <RuleRow>
-                  <Text style={styles.groupTitle}>{c.label}</Text>
+                  <NoteText style={styles.groupTitle}>{c.label}</NoteText>
                 </RuleRow>
                 {c.items.map((q, i) => (
                   <RuleRow key={`${c.key}-${i}`}>
@@ -147,9 +146,9 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
                         onChange(withQueries(note, key, toggleQueryDone(current, i, done)));
                       }}
                     />
-                    <Text style={[styles.cellText, styles.flex, q.done && styles.done]}>
+                    <NoteText style={[styles.cellText, styles.flex, q.done && styles.done]}>
                       {q.text}
-                    </Text>
+                    </NoteText>
                   </RuleRow>
                 ))}
               </View>

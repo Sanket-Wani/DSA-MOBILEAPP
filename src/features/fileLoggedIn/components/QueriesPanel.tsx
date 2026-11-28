@@ -1,20 +1,12 @@
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Text } from '@/design/components';
-
-import { formatTyped, withinSanctionCap, type StageQueryData } from '../notepad';
+import type { StageQueryData } from '../notepad';
 import { palette } from '../palette';
 
 import { Checkbox } from './Checkbox';
-import {
-  AmountInput,
-  LinkButton,
-  PanelTitle,
-  RemoveButton,
-  RuleRow,
-  SubmittedTag,
-} from './panelParts';
+import { LinkButton, PanelTitle, RemoveButton, RuleRow, SubmittedTag } from './panelParts';
+import { NoteInput, NoteText } from './NoteText';
 
 /** "Document needed? - [Yes][No]" switch of a query row. */
 function DocNeededSwitch({
@@ -28,7 +20,7 @@ function DocNeededSwitch({
 }) {
   return (
     <View style={styles.switchWrap}>
-      <Text style={styles.switchLabel}>Document needed? -</Text>
+      <NoteText style={styles.switchLabel}>Document needed? -</NoteText>
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel="Document needed"
@@ -50,7 +42,9 @@ function DocNeededSwitch({
             hitSlop={6}
             style={[styles.switchBtn, value === v && styles.switchOn]}
           >
-            <Text style={[styles.switchText, value === v && styles.switchTextOn]}>{label}</Text>
+            <NoteText style={[styles.switchText, value === v && styles.switchTextOn]}>
+              {label}
+            </NoteText>
           </Pressable>
         ))}
       </View>
@@ -62,15 +56,14 @@ export type QueriesPanelProps = {
   data: StageQueryData;
   onChange: (next: StageQueryData) => void;
   /** When set, the "Completed" row is replaced by an amount input with this label. */
-  amountLabel?: string;
 };
 
 /**
- * PD / Legal / Valuation panel, and the Sanction "In-principle" panel (with `amountLabel`).
+ * PD / Legal / Valuation panel.
  * Queries are an ordered list; "+ Add query" turns into the input itself and the query is saved
  * as you type (clearing the text removes it), like the web.
  */
-export function QueriesPanel({ data, onChange, amountLabel }: QueriesPanelProps) {
+export function QueriesPanel({ data, onChange }: QueriesPanelProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [created, setCreated] = useState<number | null>(null);
@@ -134,9 +127,9 @@ export function QueriesPanel({ data, onChange, amountLabel }: QueriesPanelProps)
         editing && i === created ? null : (
           <RuleRow key={i}>
             <View style={styles.queryMain}>
-              <Text style={[styles.queryText, q.done && styles.done]}>
-                <Text style={styles.queryNo}>{i + 1}.</Text> {q.text}
-              </Text>
+              <NoteText style={[styles.queryText, q.done && styles.done]}>
+                <NoteText style={styles.queryNo}>{i + 1}.</NoteText> {q.text}
+              </NoteText>
               {q.done ? <SubmittedTag /> : null}
             </View>
             <RemoveButton
@@ -159,13 +152,12 @@ export function QueriesPanel({ data, onChange, amountLabel }: QueriesPanelProps)
       <RuleRow>
         {editing ? (
           <>
-            <Text style={styles.queryNo}>{number}.</Text>
-            <TextInput
+            <NoteText style={styles.queryNo}>{number}.</NoteText>
+            <NoteInput
               autoFocus
               accessibilityLabel="New query"
               value={text}
               placeholder="Type a query"
-              placeholderTextColor="rgba(43,26,2,0.45)"
               onChangeText={onType}
               onSubmitEditing={finish}
               onBlur={() => {
@@ -189,26 +181,14 @@ export function QueriesPanel({ data, onChange, amountLabel }: QueriesPanelProps)
 
       <RuleRow />
 
-      {amountLabel ? (
-        <AmountInput
-          label={amountLabel}
-          value={data.amount ?? ''}
-          onChangeText={(t) => {
-            const formatted = formatTyped(t);
-            if (!withinSanctionCap(formatted)) return;
-            onChange({ ...data, amount: formatted });
-          }}
+      <RuleRow last>
+        <Checkbox
+          text="Completed"
+          labelFirst
+          checked={data.completed}
+          onChange={(completed) => onChange({ ...data, completed })}
         />
-      ) : (
-        <RuleRow last>
-          <Checkbox
-            text="Completed"
-            labelFirst
-            checked={data.completed}
-            onChange={(completed) => onChange({ ...data, completed })}
-          />
-        </RuleRow>
-      )}
+      </RuleRow>
     </View>
   );
 }

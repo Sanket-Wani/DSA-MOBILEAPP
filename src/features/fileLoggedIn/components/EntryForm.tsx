@@ -1,6 +1,6 @@
 import { Check, Plus, Trash2, X } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { toAppError } from '@/api/errors';
 import type { MasterData } from '@/api/masterData';
@@ -21,7 +21,7 @@ import {
 } from '../formState';
 import { useFileMutations, usePreviewFileId } from '../hooks';
 import { palette } from '../palette';
-import { FORM_COLUMN, SIZE } from '../layout';
+import { SIZE } from '../layout';
 import { SAMPLE_SAVE_MESSAGE, isSampleFile, isSampleSave } from '../sampleData';
 
 export type EntryFormProps = {
@@ -32,6 +32,8 @@ export type EntryFormProps = {
   editingId?: string;
   /** Called after a successful save or delete with the message to show on the list. */
   onDone: (message: string) => void;
+  /** Shown inside a file's card (Edit): no card chrome of its own. */
+  embedded?: boolean;
 };
 
 /** Fallback shown when the server cannot preview the id (the web's wording). */
@@ -48,7 +50,7 @@ function fallbackId(master: MasterData, productId: string, count: number): strin
  * New File Entry / Edit form. One component for both: the only differences are the initial values,
  * the button label ("Save" / "Update"), the read-only File id and "Delete File" (edit only).
  */
-export function EntryForm({ master, initial, editingId, onDone }: EntryFormProps) {
+export function EntryForm({ master, initial, editingId, onDone, embedded }: EntryFormProps) {
   const [form, setForm] = useState<FormState>(initial);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -114,158 +116,150 @@ export function EntryForm({ master, initial, editingId, onDone }: EntryFormProps
 
   return (
     <View
-      style={styles.form}
+      style={[styles.form, embedded && styles.formEmbedded]}
       accessibilityLabel={editingId ? 'Edit file form' : 'New file entry form'}
     >
       {error ? <AlertBar tone="danger" message={error} /> : null}
 
-      {/* The web's columns side by side (File, Client, Firm, Bank, actions); scroll sideways if they do not fit. */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator
-        nestedScrollEnabled
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.columns}
-      >
-        <Column width={FORM_COLUMN.file}>
-          <SelectField
-            label="Product"
-            value={form.productId}
-            options={master.products.map((p) => ({
-              value: String(p.id),
-              label: `${p.acronym} - ${p.name}`,
-            }))}
-            onChange={(v) => set('productId', v)}
-          />
-          <TextField label="Date" readOnly value={formatDate(form.loginDate)} />
-          <TextField label="File id" readOnly value={fileId} />
-        </Column>
+      {/* Stacked, full width: File, Client, Firm, Bank, then the buttons. */}
+      <Section>
+        <SelectField
+          label="Product"
+          value={form.productId}
+          options={master.products.map((p) => ({
+            value: String(p.id),
+            label: `${p.acronym} - ${p.name}`,
+          }))}
+          onChange={(v) => set('productId', v)}
+        />
+        <View style={styles.pair}>
+          <View style={styles.half}>
+            <TextField label="Date" readOnly value={formatDate(form.loginDate)} />
+          </View>
+          <View style={styles.half}>
+            <TextField label="File id" readOnly value={fileId} />
+          </View>
+        </View>
+      </Section>
 
-        <Column width={FORM_COLUMN.client}>
-          <TextField
-            label="Company name"
-            value={form.companyName}
-            onChangeText={(v) => set('companyName', v)}
-          />
-          <TextField
-            label="Client name"
-            value={form.clientName}
-            onChangeText={(v) => set('clientName', v)}
-          />
-          <TextField
-            label="GSTN"
-            value={form.gstNo}
-            maxLength={15}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            onChangeText={(v) => set('gstNo', v.toUpperCase())}
-          />
-        </Column>
+      <Section>
+        <TextField
+          label="Company name"
+          value={form.companyName}
+          onChangeText={(v) => set('companyName', v)}
+        />
+        <TextField
+          label="Client name"
+          value={form.clientName}
+          onChangeText={(v) => set('clientName', v)}
+        />
+        <TextField
+          label="GSTN"
+          value={form.gstNo}
+          maxLength={15}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          onChangeText={(v) => set('gstNo', v.toUpperCase())}
+        />
+      </Section>
 
-        <Column width={FORM_COLUMN.firm}>
-          <View style={styles.pair}>
-            <View style={styles.half}>
-              <SelectField
-                label="Firm"
-                value={form.firmId}
-                options={master.firms.map((f) => ({ value: String(f.id), label: f.firm_name }))}
-                onChange={(v) => set('firmId', v)}
-              />
-            </View>
-            <View style={styles.half}>
-              <TextField label="Code" value={form.code} onChangeText={(v) => set('code', v)} />
+      <Section>
+        <View style={styles.pair}>
+          <View style={styles.half}>
+            <SelectField
+              label="Firm"
+              value={form.firmId}
+              options={master.firms.map((f) => ({ value: String(f.id), label: f.firm_name }))}
+              onChange={(v) => set('firmId', v)}
+            />
+          </View>
+          <View style={styles.half}>
+            <TextField label="Code" value={form.code} onChangeText={(v) => set('code', v)} />
+          </View>
+        </View>
+        <SelectField
+          label="Sales member"
+          value={form.salesMemberId}
+          options={master.salesMembers.map((s) => ({ value: String(s.id), label: s.name }))}
+          onChange={(v) => set('salesMemberId', v)}
+        />
+        <TextField label="Case source" value={form.source} onChangeText={(v) => set('source', v)} />
+      </Section>
+
+      <Section>
+        {form.banks.map((b, i) => (
+          <View key={i} style={styles.bank}>
+            <SelectField
+              label="Bank"
+              value={b.bank_id}
+              options={bankOptions}
+              onChange={(v) => setBank(i, { bank_id: v })}
+            />
+            <TextField
+              label="Bank member"
+              value={b.bank_manager_name}
+              onChangeText={(v) => setBank(i, { bank_manager_name: v })}
+            />
+            <View style={styles.bankActions}>
+              {i > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove this bank"
+                  onPress={() =>
+                    set(
+                      'banks',
+                      form.banks.filter((_, k) => k !== i),
+                    )
+                  }
+                  style={styles.removeBank}
+                  hitSlop={8}
+                >
+                  <X size={13} color="#b91c1c" />
+                  <Text style={styles.removeText}>Remove</Text>
+                </Pressable>
+              ) : null}
+              {i === form.banks.length - 1 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add another bank"
+                  onPress={() => set('banks', [...form.banks, emptyBankRow(master)])}
+                  style={styles.addBank}
+                  hitSlop={8}
+                >
+                  <Plus size={13} color={palette.formBar} />
+                  <Text style={styles.addText}>Add Bank</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
-          <SelectField
-            label="Sales member"
-            value={form.salesMemberId}
-            options={master.salesMembers.map((s) => ({ value: String(s.id), label: s.name }))}
-            onChange={(v) => set('salesMemberId', v)}
-          />
-          <TextField
-            label="Case source"
-            value={form.source}
-            onChangeText={(v) => set('source', v)}
-          />
-        </Column>
+        ))}
+      </Section>
 
-        <Column width={FORM_COLUMN.bank}>
-          {form.banks.map((b, i) => (
-            <View key={i} style={styles.bank}>
-              <SelectField
-                label="Bank"
-                value={b.bank_id}
-                options={bankOptions}
-                onChange={(v) => setBank(i, { bank_id: v })}
-              />
-              <TextField
-                label="Bank member"
-                value={b.bank_manager_name}
-                onChangeText={(v) => setBank(i, { bank_manager_name: v })}
-              />
-              <View style={styles.bankActions}>
-                {i > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Remove this bank"
-                    onPress={() =>
-                      set(
-                        'banks',
-                        form.banks.filter((_, k) => k !== i),
-                      )
-                    }
-                    style={styles.removeBank}
-                    hitSlop={8}
-                  >
-                    <X size={13} color="#b91c1c" />
-                    <Text style={styles.removeText}>Remove</Text>
-                  </Pressable>
-                ) : null}
-                {i === form.banks.length - 1 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Add another bank"
-                    onPress={() => set('banks', [...form.banks, emptyBankRow(master)])}
-                    style={styles.addBank}
-                    hitSlop={8}
-                  >
-                    <Plus size={13} color={palette.formBar} />
-                    <Text style={styles.addText}>Add Bank</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-          ))}
-        </Column>
-
-        <Column width={FORM_COLUMN.actions}>
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={editingId ? 'Update' : 'Save'}
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={save}
-              style={[styles.save, busy && styles.busy]}
-            >
-              <Check size={15} color="#ffffff" />
-              <Text style={styles.saveText}>{editingId ? 'Update' : 'Save'}</Text>
-            </Pressable>
-            {editingId ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Delete File"
-                disabled={busy}
-                onPress={() => setConfirmDelete(true)}
-                style={styles.delete}
-              >
-                <Trash2 size={14} color={palette.danger} />
-                <Text style={styles.deleteText}>Delete File</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </Column>
-      </ScrollView>
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={editingId ? 'Update' : 'Save'}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={save}
+          style={[styles.save, busy && styles.busy]}
+        >
+          <Check size={15} color="#ffffff" />
+          <Text style={styles.saveText}>{editingId ? 'Update' : 'Save'}</Text>
+        </Pressable>
+        {editingId ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Delete File"
+            disabled={busy}
+            onPress={() => setConfirmDelete(true)}
+            style={styles.delete}
+          >
+            <Trash2 size={14} color={palette.danger} />
+            <Text style={styles.deleteText}>Delete File</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
       <Sheet visible={confirmDelete} title="Delete File" onClose={() => setConfirmDelete(false)}>
         <Text style={{ fontSize: SIZE.text }}>
@@ -277,22 +271,23 @@ export function EntryForm({ master, initial, editingId, onDone }: EntryFormProps
   );
 }
 
-function Column({ width, children }: { width: number; children: ReactNode }) {
-  return <View style={[styles.column, { width }]}>{children}</View>;
+/** One group of fields, stacked. */
+function Section({ children }: { children: ReactNode }) {
+  return <View style={styles.section}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
-  columns: { gap: 16, paddingRight: 4, paddingBottom: 6 },
-  column: { gap: 12 },
+  section: { gap: 12 },
+  // New entry: its own card. Edit: no chrome of its own, it sits inside the file's card.
   form: {
-    gap: 12,
+    gap: 16,
     padding: SIZE.pad,
-    paddingTop: 14,
     backgroundColor: palette.formBg,
-    borderTopWidth: 3,
-    borderTopColor: palette.formBar,
-    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: palette.fieldBorder,
+    borderRadius: 12,
   },
+  formEmbedded: { padding: 0, backgroundColor: 'transparent', borderWidth: 0 },
   pair: { flexDirection: 'row', gap: 10 },
   half: { flex: 1 },
   bank: { gap: 12 },
@@ -318,7 +313,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   addText: { fontSize: SIZE.textSmall, fontWeight: '600', color: palette.formBar },
-  actions: { gap: 10 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   save: {
     flexDirection: 'row',
     alignItems: 'center',

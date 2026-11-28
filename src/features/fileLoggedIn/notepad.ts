@@ -47,7 +47,26 @@ export const EMPTY_DOCS: DocCollectionData = {
   loan: LOAN_DOCS.map(() => false),
 };
 
-export type SanctionSub = 'In-principle' | 'Final';
+/**
+ * The Sanction "Status" table (live web): which status is selected, the reason typed for a lost /
+ * on-hold status, and the name of the letter chosen for In-Principle / Final Sanction.
+ */
+export type SanctionStatusData = {
+  selected: string;
+  reasons: Record<string, string>;
+  files: Record<string, string>;
+};
+export const EMPTY_SANCTION_STATUS: SanctionStatusData = { selected: '', reasons: {}, files: {} };
+
+/** Rows of the Sanction status table, in the web's order. `upload`: has a letter to upload. */
+export const SANCTION_STATUSES = [
+  { id: 'in-principle', label: 'In-Principle Sanction', upload: true },
+  { id: 'final', label: 'Final Sanction', upload: true },
+  { id: 'lost-bank', label: 'Lost - Bank rejected', upload: false },
+  { id: 'lost-client', label: 'Lost - Client cancelled', upload: false },
+  { id: 'lost-dropped', label: 'Lost - Dropped', upload: false },
+  { id: 'on-hold', label: 'On hold', upload: false },
+] as const;
 
 export type DisbEntry = { id: string; date: string; amount: number };
 /** Disbursement note data. `locked` is set by the first saved entry: the final sanction amount can then never change. */
@@ -59,14 +78,14 @@ export type NoteData = {
   docs: DocCollectionData;
   disb: DisbData;
   activeStage: LoginStage;
-  sanctionSub: SanctionSub;
+  sanctionStatus: SanctionStatusData;
 };
 export const EMPTY_NOTE: NoteData = {
   queries: {},
   docs: EMPTY_DOCS,
   disb: EMPTY_DISB,
   activeStage: 'Documents',
-  sanctionSub: 'In-principle',
+  sanctionStatus: EMPTY_SANCTION_STATUS,
 };
 
 /** Largest amount the web accepts in a sanction field (10,00,00,000). */
@@ -103,11 +122,17 @@ const queriesOf = (note: NoteData, key: QueryKey): StageQueryData =>
 /** Raw status of one title (web `rawStageStatus`). */
 export function rawStageStatus(note: NoteData, stage: LoginStage): StageStatus {
   if (stage === 'Sanction') {
+    // Live web: done as soon as the Final sanction amount is entered; In-principle (amount,
+    // Completed, or its status picked), a query or any status picked is progress.
     const inPrinciple = queriesOf(note, 'Sanction');
-    const hasIn = parseAmount(inPrinciple.amount) > 0 || inPrinciple.completed;
-    const hasFinal = parseAmount(queriesOf(note, 'Final').amount) > 0;
-    if (hasIn && hasFinal) return 'done';
-    return inPrinciple.items.length > 0 || hasIn || hasFinal ? 'progress' : 'none';
+    const picked = note.sanctionStatus.selected;
+    const hasIn =
+      parseAmount(inPrinciple.amount) > 0 ||
+      inPrinciple.completed ||
+      picked === 'in-principle' ||
+      picked === 'final';
+    if (parseAmount(queriesOf(note, 'Final').amount) > 0) return 'done';
+    return inPrinciple.items.length > 0 || hasIn || picked ? 'progress' : 'none';
   }
   if (stage === 'Documents') {
     const boxes = [
@@ -233,6 +258,20 @@ export const parseEntryAmount = (text: string): number => {
   return !t || !/^\d*\.?\d+$/.test(t) ? NaN : parseFloat(t);
 };
 
+/** The disbursement chart: how much of the final sanction amount has been disbursed (web `rr`). */
+export type DisbChart = {
+  status: 'Not Disbursed' | 'Partially Disbursed' | 'Fully Disbursed';
+  /** 0 to 1. */
+  ratio: number;
+};
+export function disbChart(note: NoteData): DisbChart {
+  const sanction = sanctionOf(note) ?? 0;
+  const total = disbTotal(note);
+  if (sanction <= 0 || total <= 0) return { status: 'Not Disbursed', ratio: 0 };
+  if (total >= sanction) return { status: 'Fully Disbursed', ratio: 1 };
+  return { status: 'Partially Disbursed', ratio: total / sanction };
+}
+
 export type EntryCheck =
   { kind: 'incomplete' } | { kind: 'error'; message: string } | { kind: 'ok'; amount: number };
 
@@ -252,7 +291,7 @@ export function checkEntry(
   const previous = note.disb.entries.find((e) => e.id === editingId)?.amount ?? 0;
   const available = round2(disbRemaining(note) + previous);
   if (round2(amount) > available) {
-    return { kind: 'error', message: `Amount exceeds the remaining ${money(available)}.` };
+    return { kind: 'error', message: `Only ${money(available)} is left` };
   }
   return { kind: 'ok', amount: round2(amount) };
 }

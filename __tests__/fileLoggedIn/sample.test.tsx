@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FILES_PAGE_SIZE } from '@/api/files';
@@ -47,6 +47,13 @@ async function renderScreen(files = [] as ReturnType<typeof makeFile>[]) {
       </SafeAreaProvider>
     </QueryClientProvider>,
   );
+  // Records show only their summary until tapped; open them so Edit is reachable.
+  await waitFor(() =>
+    expect(screen.queryAllByRole('button', { name: /^Show details of/ }).length).toBeGreaterThan(0),
+  );
+  for (const b of screen.queryAllByRole('button', { name: /^Show details of/ })) {
+    await fireEvent.press(b);
+  }
 }
 const press = (name: string | RegExp, index = 0) =>
   fireEvent.press(screen.getAllByRole('button', { name })[index]!);
@@ -84,7 +91,7 @@ describe('sample entries (development build, empty backend)', () => {
     await renderScreen();
     await screen.findByText('Sample Traders Pvt Ltd');
     await press('New File Entry');
-    await press('Bank', 1);
+    await press('Bank');
     expect(screen.getByRole('radio', { name: 'HDFC Bank (sample)' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: 'HDFC Bank (sample)' }));
 

@@ -34,6 +34,8 @@ export const FileRecordSchema = z.object({
   client_phone: text,
   product_id: z.number(),
   product_name: text,
+  /** Short product code the server sends with each file ("BL"); empty on older servers. */
+  product_acronym: text,
   bank_id: z.number().nullish(),
   bank_name: text,
   bank_manager_name: text,
@@ -59,6 +61,8 @@ export type FileListParams = {
   search: string;
   firmId: string;
   bankId: string;
+  /** Only files with one of these statuses (the screen's tab). Omitted: every file but Disburse. */
+  statuses?: readonly string[];
 };
 
 export type FileListResult = { files: FileRecord[]; total: number; totalPages: number };
@@ -92,7 +96,7 @@ export async function listFiles(
       page: params.page,
       limit: FILES_PAGE_SIZE,
       search: params.search.trim(),
-      status: 'All',
+      status: params.statuses?.length ? params.statuses.join(',') : 'All',
       firm_id: params.firmId,
       bank_id: params.bankId,
     },
@@ -101,8 +105,11 @@ export async function listFiles(
     .object({ files: z.array(FileRecordSchema), pagination: PaginationSchema })
     .parse(response.data);
   return {
-    // File Logged-in hides files already moved to Disbursement (as the web does).
-    files: parsed.files.filter((f) => f.status !== 'Disburse'),
+    // Without an explicit status list File Logged-in hides files already moved to Disbursement
+    // (as the web does). An explicit list (a tab) is shown as asked.
+    files: params.statuses?.length
+      ? parsed.files
+      : parsed.files.filter((f) => f.status !== 'Disburse'),
     total: parsed.pagination.total,
     totalPages: Math.max(1, parsed.pagination.totalPages),
   };

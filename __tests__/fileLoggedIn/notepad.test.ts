@@ -1,6 +1,7 @@
 import {
   EMPTY_NOTE,
   checkEntry,
+  disbChart,
   disbRemaining,
   disbStatus,
   disbTotal,
@@ -69,14 +70,19 @@ describe('Sanction status', () => {
       { items: [], completed: false, ...(fin ? { amount: fin } : {}) },
     );
 
-  it('is done only when both in-principle and final are given', () => {
+  it('is done as soon as the Final sanction amount is entered (live web)', () => {
+    expect(rawStageStatus(note({}, '2,000'), 'Sanction')).toBe('done');
     expect(rawStageStatus(note({ amount: '1,000' }, '2,000'), 'Sanction')).toBe('done');
-    expect(rawStageStatus(note({ completed: true }, '2,000'), 'Sanction')).toBe('done');
   });
-  it('is progress with one of them or a query', () => {
+  it('is progress with an in-principle amount, a query, or a status picked', () => {
     expect(rawStageStatus(note({ amount: '1,000' }), 'Sanction')).toBe('progress');
-    expect(rawStageStatus(note({}, '2,000'), 'Sanction')).toBe('progress');
     expect(rawStageStatus(note({ items: [q()] }), 'Sanction')).toBe('progress');
+    const picked = (id: string): NoteData => ({
+      ...EMPTY_NOTE,
+      sanctionStatus: { ...EMPTY_NOTE.sanctionStatus, selected: id },
+    });
+    expect(rawStageStatus(picked('in-principle'), 'Sanction')).toBe('progress');
+    expect(rawStageStatus(picked('lost-dropped'), 'Sanction')).toBe('progress');
   });
   it('is none with nothing', () => {
     expect(rawStageStatus(EMPTY_NOTE, 'Sanction')).toBe('none');
@@ -206,7 +212,7 @@ describe('disbursement note rules', () => {
     expect(checkEntry(note, 'new', '2026-11-27', 'abc')).toEqual({ kind: 'incomplete' });
     expect(checkEntry(note, 'new', '2026-11-27', '401')).toEqual({
       kind: 'error',
-      message: 'Amount exceeds the remaining 400.',
+      message: 'Only 400 is left',
     });
     expect(checkEntry(note, 'new', '2026-11-27', '400')).toEqual({ kind: 'ok', amount: 400 });
     // editing the 600 entry may use its own 600 again
@@ -223,5 +229,22 @@ describe('disbursement note rules', () => {
     expect(parseDateInput('nope')).toBeNull();
     expect(todayIso(new Date(2026, 10, 7))).toBe('2026-11-07');
     expect(money(1234567.5)).toBe('12,34,567.5');
+  });
+});
+
+describe('disbChart (the web chart: Not / Partially / Fully Disbursed)', () => {
+  const withSanction = (amount: string) =>
+    withQueries(EMPTY_NOTE, 'Final', { items: [], completed: false, amount });
+
+  it('is Not Disbursed with no sanction amount or no entries', () => {
+    expect(disbChart(EMPTY_NOTE)).toEqual({ status: 'Not Disbursed', ratio: 0 });
+    expect(disbChart(withSanction('1,000'))).toEqual({ status: 'Not Disbursed', ratio: 0 });
+  });
+
+  it('is Partially Disbursed with the disbursed share, then Fully Disbursed at 100%', () => {
+    const partial = saveEntry(withSanction('1,000'), 'new', '2026-11-28', 250).note;
+    expect(disbChart(partial)).toEqual({ status: 'Partially Disbursed', ratio: 0.25 });
+    const full = saveEntry(partial, 'new', '2026-11-28', 750).note;
+    expect(disbChart(full)).toEqual({ status: 'Fully Disbursed', ratio: 1 });
   });
 });

@@ -48,6 +48,19 @@ export const pickPdf = (): Promise<PickedFile> =>
     tooBig: 'File exceeds the 15 MB limit.',
   });
 
+/**
+ * Opens the system file picker for any file and returns only its name; null when cancelled. Used
+ * where the web records just the name of a chosen file (the Sanction status letters).
+ */
+export async function pickFileName(): Promise<string | null> {
+  try {
+    const picked = await File.pickFileAsync({ mimeTypes: '*/*' });
+    return picked.canceled ? null : picked.result.name;
+  } catch {
+    return null;
+  }
+}
+
 export const MAX_COMMISSION_FILE_BYTES = 10 * 1024 * 1024;
 
 /** A PDF, PNG or JPG of at most 10 MB (the sub-commission invoice). */

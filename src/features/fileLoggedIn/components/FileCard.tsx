@@ -1,32 +1,39 @@
-import { Pencil } from 'lucide-react-native';
+import { FolderOpen, Pencil } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 
 import type { FileRecord } from '@/api/files';
-import { Card, Text } from '@/design/components';
+import { Badge, Card, Text } from '@/design/components';
 import { theme } from '@/design/theme';
 import { formatDate } from '@/lib/format';
 
-import { displayFileId } from '../formState';
-import type { DisbStatus } from '../notepad';
+import { displayFileId, productCode } from '../formState';
+import type { LoginTab } from '../journey';
+import type { NoteData } from '../notepad';
 import { palette } from '../palette';
-import { COLUMN, SIZE } from '../layout';
+import { SIZE } from '../layout';
+import { fileStatusVariant } from '../tabs';
+
+import { JourneyTracker } from './JourneyTracker';
 
 export type NoteKind = 'login' | 'disb';
 
 export type FileCardProps = {
   file: FileRecord;
+  /** The record's details are open under its summary. */
+  expanded: boolean;
+  onToggle: () => void;
   /** This card's record is open in the edit form. */
   editing: boolean;
-  /** The Log in button colour: green when every title is complete. */
-  loginComplete: boolean;
-  /** Disbursement button: disabled, red while an amount is left, green when fully disbursed. */
-  disbStatus: DisbStatus;
+  /** This file's session note data: it drives the journey tracker. */
+  noteData: NoteData;
   /** Which note is open under this card, if any. */
   openNote: NoteKind | null;
   onEdit: () => void;
-  onToggleNote: (kind: NoteKind) => void;
-  /** The open note, rendered under the buttons. */
+  /** A journey tab was tapped: open (or close) that section's note. */
+  onStage: (stage: LoginTab | 'Sanction') => void;
+  onDisbursement: () => void;
+  /** The open note, rendered under the journey. */
   note?: ReactNode;
   /** The edit form, rendered in place of the details. */
   form?: ReactNode;
@@ -34,15 +41,21 @@ export type FileCardProps = {
   viewProps?: ViewProps;
 };
 
-/** One record: Edit, File, Client, Firm, Bank blocks and the Log in / Disbursement buttons. */
+/**
+ * One lead. Closed it is only the summary of the reference mock-up: product tile, company, status
+ * pill, firm, bank and source. Tapping it opens the details under it: file, client and reps, the
+ * Edit icon, the journey and its notes (or the edit form).
+ */
 export function FileCard({
   file: f,
+  expanded,
+  onToggle,
   editing,
-  loginComplete,
-  disbStatus,
+  noteData,
   openNote,
   onEdit,
-  onToggleNote,
+  onStage,
+  onDisbursement,
   note,
   form,
   viewProps,
@@ -56,127 +69,162 @@ export function FileCard({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Edit file ${id}`}
-        onPress={onEdit}
-        hitSlop={8}
-        style={styles.edit}
+        accessibilityLabel={`${expanded ? 'Hide' : 'Show'} details of ${f.company_name}`}
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        style={styles.top}
       >
-        <Pencil size={11} color={theme.colors.textPrimary} />
-        <Text style={{ fontSize: SIZE.textSmall, fontWeight: '500' }}>Edit</Text>
+        <View style={styles.tile} accessibilityElementsHidden importantForAccessibility="no">
+          <FolderOpen size={22} color={theme.colors.textSecondary} />
+          <Text style={styles.tileText}>{productCode(f)}</Text>
+        </View>
+
+        <View style={styles.main}>
+          <View style={styles.sideRow}>
+            <Text style={[styles.company, styles.flex]} numberOfLines={2}>
+              {f.company_name}
+            </Text>
+            {f.status ? <Badge dot label={f.status} variant={fileStatusVariant(f.status)} /> : null}
+          </View>
+          <Text style={styles.secondary} numberOfLines={1}>
+            Firm: {f.firm_name || 'Mavin Credits'}
+          </Text>
+          <View style={styles.sideRow}>
+            <Text style={[styles.secondary, styles.flex]} numberOfLines={1}>
+              {f.bank_name}
+            </Text>
+            {f.source ? <Text style={styles.secondary}>Source: {f.source}</Text> : null}
+          </View>
+        </View>
       </Pressable>
 
-      {editing && form ? (
-        form
-      ) : (
-        // The web's table columns (File, Client, Firm, Bank) side by side; scroll sideways if they do not fit.
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          nestedScrollEnabled
-          contentContainerStyle={styles.columns}
-        >
-          <Block width={COLUMN.file}>
-            <Text style={styles.primary}>{f.product_name}</Text>
-            <Text style={styles.meta}>{formatDate(f.login_date)}</Text>
-            <Text style={[styles.id, editing && styles.idEditing]}>{id}</Text>
-          </Block>
+      {expanded ? (
+        <View style={styles.body}>
+          {editing && form ? (
+            <View style={styles.editHead}>
+              <View style={styles.editingTag}>
+                <Text style={styles.editingText}>Editing</Text>
+              </View>
+              <EditButton id={id} editing={editing} onPress={onEdit} />
+            </View>
+          ) : (
+            <View style={styles.detailsRow}>
+              <View style={styles.details}>
+                <View style={styles.line}>
+                  <Text style={styles.meta}>{f.product_name}</Text>
+                  <Text style={styles.meta}>{formatDate(f.login_date)}</Text>
+                  <Text style={styles.id}>{id}</Text>
+                </View>
+                <View style={styles.line}>
+                  <Text style={styles.meta}>Client: {f.client_name}</Text>
+                  <Text style={styles.meta}>GSTN: {f.gst_no || 'Unregistered'}</Text>
+                  {f.sales_member_name ? (
+                    <Text style={styles.meta}>{f.sales_member_name}</Text>
+                  ) : null}
+                </View>
+                {f.code || f.bank_manager_name ? (
+                  <View style={styles.line}>
+                    {f.code ? <Text style={styles.meta}>Code: {f.code}</Text> : null}
+                    {f.bank_manager_name ? (
+                      <Text style={styles.meta}>{f.bank_manager_name}</Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+              <EditButton id={id} editing={editing} onPress={onEdit} />
+            </View>
+          )}
 
-          <Block width={COLUMN.client}>
-            <Text style={styles.primary}>{f.company_name}</Text>
-            <Text style={styles.secondary}>Client: {f.client_name}</Text>
-            <Text style={styles.meta}>GSTN: {f.gst_no || 'Unregistered'}</Text>
-          </Block>
+          {editing && form ? form : null}
 
-          <Block width={COLUMN.firm}>
-            <Text style={styles.primary}>
-              {f.firm_name || 'Mavin Credits'}
-              {f.code ? <Text style={styles.code}> ({f.code})</Text> : null}
-            </Text>
-            <Text style={styles.secondary}>{f.sales_member_name}</Text>
-            {f.source ? <Text style={styles.meta}>Source: {f.source}</Text> : null}
-          </Block>
+          <JourneyTracker
+            note={noteData}
+            open={openNote}
+            onStage={onStage}
+            onDisbursement={onDisbursement}
+          />
 
-          <Block width={COLUMN.bank}>
-            <Text style={styles.primary}>{f.bank_name}</Text>
-            {f.bank_manager_name ? (
-              <Text style={styles.secondary}>{f.bank_manager_name}</Text>
-            ) : null}
-          </Block>
-        </ScrollView>
-      )}
-
-      {editing ? (
-        <View style={styles.editingTag}>
-          <Text style={styles.editingText}>Editing</Text>
+          {openNote ? note : null}
         </View>
       ) : null}
-
-      <View style={styles.buttons}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Log in"
-          accessibilityState={{ expanded: openNote === 'login' }}
-          onPress={() => onToggleNote('login')}
-          style={[
-            styles.button,
-            { backgroundColor: loginComplete ? palette.loginGreen : palette.loginRed },
-          ]}
-        >
-          <Text style={styles.buttonText}>Log in</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Disbursement"
-          accessibilityState={{
-            disabled: disbStatus === 'disabled',
-            expanded: openNote === 'disb',
-          }}
-          disabled={disbStatus === 'disabled'}
-          onPress={() => onToggleNote('disb')}
-          style={[styles.button, { backgroundColor: DISB_COLOR[disbStatus] }]}
-        >
-          <Text style={styles.buttonText}>Disbursement</Text>
-        </Pressable>
-      </View>
-
-      {openNote ? note : null}
     </Card>
   );
 }
 
-function Block({ children, width }: { children: ReactNode; width: number }) {
-  return <View style={[styles.block, { width }]}>{children}</View>;
+/** Small icon-only Edit button. */
+function EditButton({
+  id,
+  editing,
+  onPress,
+}: {
+  id: string;
+  editing: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Edit file ${id}`}
+      accessibilityState={{ expanded: editing }}
+      onPress={onPress}
+      hitSlop={10}
+      style={[styles.edit, editing && styles.editOn]}
+    >
+      <Pencil size={13} color={theme.colors.textPrimary} />
+    </Pressable>
+  );
 }
 
-/** Disbursement button colours by status. */
-const DISB_COLOR = {
-  disabled: palette.disabled,
-  pending: palette.loginRed,
-  done: palette.loginGreen,
-} as const;
-
 const styles = StyleSheet.create({
-  columns: { gap: 20, paddingRight: 4 },
   card: { gap: SIZE.gap, padding: SIZE.pad },
-  edit: {
-    alignSelf: 'flex-start',
+  top: { flexDirection: 'row', gap: theme.space[3], alignItems: 'center' },
+  tile: {
+    width: 76,
     flexDirection: 'row',
+    height: 64,
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.colors.surfaceMuted,
     alignItems: 'center',
-    gap: 5,
-    minHeight: 28,
-    paddingHorizontal: 8,
+    justifyContent: 'center',
+    gap: 6,
+  },
+  tileText: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textPrimary,
+  },
+  main: { flex: 1, minWidth: 0, gap: 2 },
+  company: {
+    fontSize: theme.fontSize.lg,
+    fontWeight: theme.fontWeight.bold,
+    color: theme.colors.textPrimary,
+  },
+  sideRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space[2] },
+  flex: { flex: 1 },
+  secondary: { fontSize: SIZE.text, color: theme.colors.textSecondary },
+  body: {
+    gap: SIZE.gap,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    paddingTop: SIZE.gap,
+  },
+  detailsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.space[2] },
+  details: { flex: 1, gap: 4 },
+  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: theme.space[3], rowGap: 2 },
+  meta: { fontSize: SIZE.textSmall, color: theme.colors.textTertiary },
+  id: { fontSize: SIZE.textSmall, fontWeight: '600', color: theme.colors.actionPrimary },
+  edit: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: theme.colors.borderStrong,
-    borderRadius: 6,
+    borderRadius: 7,
     backgroundColor: '#ffffff',
   },
-  block: { gap: 1 },
-  primary: { fontSize: SIZE.title, fontWeight: '600', color: theme.colors.textPrimary },
-  secondary: { fontSize: SIZE.text, color: theme.colors.textSecondary },
-  meta: { fontSize: SIZE.textSmall, color: theme.colors.textTertiary },
-  id: { fontSize: SIZE.text, fontWeight: '600', color: theme.colors.actionPrimary },
-  idEditing: { color: palette.editBlue },
-  code: { fontWeight: '500', color: theme.colors.textSecondary },
+  editOn: { backgroundColor: palette.editingBg, borderColor: palette.editBlue },
+  editHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   editingTag: {
     alignSelf: 'flex-start',
     backgroundColor: palette.editingBg,
@@ -190,13 +238,4 @@ const styles = StyleSheet.create({
     color: palette.editingText,
     textTransform: 'uppercase',
   },
-  buttons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  button: {
-    minHeight: SIZE.control,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  buttonText: { color: '#ffffff', fontSize: SIZE.text, fontWeight: '600' },
 });

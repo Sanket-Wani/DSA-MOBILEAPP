@@ -26,10 +26,20 @@ export const paymentStatusVariant = {
   complete: 'success',
 } as const satisfies Record<string, BadgeVariant>;
 
-export function Badge({ label, variant = 'neutral' }: { label: string; variant?: BadgeVariant }) {
+export function Badge({
+  label,
+  variant = 'neutral',
+  dot,
+}: {
+  label: string;
+  variant?: BadgeVariant;
+  /** A small dot before the label, in the badge's text colour. */
+  dot?: boolean;
+}) {
   const p = palette[variant];
   return (
     <View style={[styles.badge, { backgroundColor: p.bg }]} accessible accessibilityLabel={label}>
+      {dot ? <View style={[styles.dot, { backgroundColor: p.fg }]} /> : null}
       <Text variant="caption" style={{ color: p.fg, fontWeight: theme.fontWeight.medium }}>
         {label}
       </Text>
@@ -38,8 +48,12 @@ export function Badge({ label, variant = 'neutral' }: { label: string; variant?:
 }
 
 const styles = StyleSheet.create({
+  dot: { width: 6, height: 6, borderRadius: 3 },
   badge: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: theme.space[2],
     paddingVertical: theme.space[1],
     borderRadius: theme.radius.pill,
