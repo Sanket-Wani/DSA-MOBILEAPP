@@ -1,0 +1,44 @@
+name: CI
+
+# Skeleton CI for DSA-Mobile. It has NOT been executed yet: no CI host or remote exists at the time
+# of writing (the CI provider decision is deferred, see docs/roadmap/IMPLEMENTATION_ROADMAP.md §7.2).
+# Make these jobs required on pull requests once a host is chosen.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test:ci
+      - name: Bundle check (Android + iOS)
+        run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/export"
+        env:
+          EXPO_PUBLIC_ENV: development
+      - name: Dependency audit (fail on high or critical)
+        run: npm audit --audit-level=high
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

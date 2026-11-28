@@ -1,0 +1,10 @@
+node_modules
+.expo
+dist
+coverage
+docs
+assets
+package-lock.json
+src/design/tokens.source.css
+AGENTS.md
+CLAUDE.md

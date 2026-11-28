@@ -1,0 +1,166 @@
+import { z } from 'zod';
+
+import { getApiClient, type ApiClient } from './client';
+
+/**
+ * File (loan file) endpoints used by the File Logged-in screen. Shapes follow DSA-Web
+ * `server/routes/files.ts` and `FileRecord`. The app displays server values only: file ids are
+ * issued by the server, never generated here.
+ */
+
+const text = z
+  .string()
+  .nullish()
+  .transform((v) => v ?? '');
+
+export const FileBankSchema = z.object({
+  bank_id: z.number(),
+  bank_name: text,
+  bank_manager_name: text,
+  sanction_loan_amount: z
+    .union([z.number(), z.string()])
+    .nullish()
+    .transform((v) => v ?? 0),
+});
+export type FileBank = z.infer<typeof FileBankSchema>;
+
+export const FileRecordSchema = z.object({
+  id: z.string(),
+  login_date: text,
+  company_name: text,
+  gst_no: text,
+  client_name: text,
+  client_email: text,
+  client_phone: text,
+  product_id: z.number(),
+  product_name: text,
+  bank_id: z.number().nullish(),
+  bank_name: text,
+  bank_manager_name: text,
+  sales_member_id: z.number().nullish(),
+  sales_member_name: text,
+  code: text,
+  source: text,
+  sanction_loan_amount: z
+    .union([z.number(), z.string()])
+    .nullish()
+    .transform((v) => v ?? 0),
+  status: z.string(),
+  firm_id: z.number().nullish(),
+  firm_name: text,
+  banks: z.array(FileBankSchema).nullish(),
+});
+export type FileRecord = z.infer<typeof FileRecordSchema>;
+
+const PaginationSchema = z.object({ total: z.number(), totalPages: z.number() });
+
+export type FileListParams = {
+  page: number;
+  search: string;
+  firmId: string;
+  bankId: string;
+};
+
+export type FileListResult = { files: FileRecord[]; total: number; totalPages: number };
+
+export const FILES_PAGE_SIZE = 10;
+
+/** The body of POST and PUT (PUT replaces the whole record). */
+export type FilePayload = {
+  company_name: string;
+  gst_no: string;
+  client_name: string;
+  client_email: string;
+  client_phone: string;
+  product_id: number;
+  firm_id: number;
+  sales_member_id: number;
+  code: string;
+  source: string;
+  status: string;
+  banks: { bank_id: number; bank_manager_name: string; sanction_loan_amount: number }[];
+};
+
+export type CreateFileResult = { ids: string[] };
+
+export async function listFiles(
+  params: FileListParams,
+  client: ApiClient = getApiClient(),
+): Promise<FileListResult> {
+  const response = await client.http.get('/api/files', {
+    params: {
+      page: params.page,
+      limit: FILES_PAGE_SIZE,
+      search: params.search.trim(),
+      status: 'All',
+      firm_id: params.firmId,
+      bank_id: params.bankId,
+    },
+  });
+  const parsed = z
+    .object({ files: z.array(FileRecordSchema), pagination: PaginationSchema })
+    .parse(response.data);
+  return {
+    // File Logged-in hides files already moved to Disbursement (as the web does).
+    files: parsed.files.filter((f) => f.status !== 'Disburse'),
+    total: parsed.pagination.total,
+    totalPages: Math.max(1, parsed.pagination.totalPages),
+  };
+}
+
+export async function getFile(id: string, client: ApiClient = getApiClient()): Promise<FileRecord> {
+  const response = await client.http.get(`/api/files/${encodeURIComponent(id)}`);
+  return z.object({ file: FileRecordSchema }).parse(response.data).file;
+}
+
+/** The id the server will issue for a new file of this product (display only). */
+export async function previewFileId(
+  productId: string,
+  count: number,
+  client: ApiClient = getApiClient(),
+): Promise<string> {
+  const response = await client.http.get('/api/files/preview-id', {
+    params: { productId, count },
+  });
+  return z.object({ fileId: z.string() }).parse(response.data).fileId;
+}
+
+export async function createFile(
+  payload: FilePayload,
+  client: ApiClient = getApiClient(),
+): Promise<CreateFileResult> {
+  const response = await client.http.post('/api/files', payload);
+  const parsed = z
+    .object({ file: FileRecordSchema, files: z.array(FileRecordSchema).nullish() })
+    .parse(response.data);
+  return { ids: (parsed.files ?? [parsed.file]).map((f) => f.id) };
+}
+
+export async function updateFile(
+  id: string,
+  payload: FilePayload,
+  client: ApiClient = getApiClient(),
+): Promise<FileRecord> {
+  const response = await client.http.put(`/api/files/${encodeURIComponent(id)}`, payload);
+  return z.object({ file: FileRecordSchema }).parse(response.data).file;
+}
+
+/** Returns the server's confirmation message, if it sent one. */
+export async function deleteFile(
+  id: string,
+  client: ApiClient = getApiClient(),
+): Promise<string | undefined> {
+  const response = await client.http.delete(`/api/files/${encodeURIComponent(id)}`);
+  const parsed = z.object({ message: z.string().optional() }).safeParse(response.data);
+  return parsed.success ? parsed.data.message : undefined;
+}
+
+/** Files an invoice may be raised for: Sanction, Disburse or Approved (the web's approved-account list). */
+export async function listInvoiceableFiles(
+  client: ApiClient = getApiClient(),
+): Promise<FileRecord[]> {
+  const response = await client.http.get('/api/files', {
+    params: { status: 'Disburse,Sanction,Approved', limit: 100 },
+  });
+  return z.object({ files: z.array(FileRecordSchema) }).parse(response.data).files;
+}
