@@ -92,3 +92,4 @@ The **Telecalling** tab reproduces the web Telecalling screen: calling queue, si
 - [docs/roadmap/IMPLEMENTATION_ROADMAP.md](docs/roadmap/IMPLEMENTATION_ROADMAP.md) and [IMPLEMENTATION_SEQUENCE.md](docs/roadmap/IMPLEMENTATION_SEQUENCE.md)
 - [docs/development/](docs/development): module process, testing and verification, definition of done
 - [docs/modules/FND/COMPLETION_REPORT.md](docs/modules/FND/COMPLETION_REPORT.md): foundation completion report
+# DSA-MOBILEAPP
