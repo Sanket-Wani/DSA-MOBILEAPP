@@ -37,18 +37,7 @@ const freshStore = (stored: unknown) => {
 
 describe('registry', () => {
   it('lists the tabs, the Home cards and every More module except Settings', () => {
-    expect(SWITCHABLE_MODULES.map((m) => m.id)).toEqual([
-      'telecalling',
-      'invoices',
-      'files',
-      'accounts',
-      'gst',
-      'tds',
-      'pnl',
-      'compliance',
-      'banking',
-      'users',
-    ]);
+    expect(SWITCHABLE_MODULES.map((m) => m.id)).toEqual(['telecalling', 'files', 'users']);
     expect(SWITCHABLE_MODULES.map((m) => m.id)).not.toContain(SETTINGS_ROUTE);
     expect(SWITCHABLE_MODULES.filter((m) => m.group === 'More')).toHaveLength(
       MORE_MODULES.length - 1,
@@ -65,18 +54,16 @@ describe('registry', () => {
   });
 
   it('knows what is on', () => {
-    expect(isEnabled([], 'gst')).toBe(true);
-    expect(isEnabled(['gst'], 'gst')).toBe(false);
+    expect(isEnabled([], 'users')).toBe(true);
+    expect(isEnabled(['users'], 'users')).toBe(false);
     expect(homeEnabled([])).toBe(true);
-    expect(homeEnabled(['files'])).toBe(true);
-    expect(homeEnabled(['files', 'accounts'])).toBe(false);
+    expect(homeEnabled(['files'])).toBe(false);
   });
 
   it('sends a switched-off module somewhere still on, ending at More', () => {
     expect(firstAvailablePath([])).toBe('/');
-    expect(firstAvailablePath(['files', 'accounts'])).toBe('/telecalling');
-    expect(firstAvailablePath(['files', 'accounts', 'telecalling'])).toBe('/invoices');
-    expect(firstAvailablePath(['files', 'accounts', 'telecalling', 'invoices'])).toBe('/more');
+    expect(firstAvailablePath(['files'])).toBe('/telecalling');
+    expect(firstAvailablePath(['files', 'telecalling'])).toBe('/more');
   });
 
   it('caches only keys of switchable modules', () => {
@@ -92,36 +79,36 @@ describe('modules store', () => {
 
   it('keeps only the switched-off ids and writes them to the device', () => {
     const store = freshStore(undefined);
-    store.getState().setEnabled('gst', false);
-    store.getState().setEnabled('tds', false);
-    expect(store.getState().disabled).toEqual(['gst', 'tds']);
-    expect(mockDisk['modules-off']).toEqual(['gst', 'tds']);
-    store.getState().setEnabled('gst', true);
-    expect(mockDisk['modules-off']).toEqual(['tds']);
+    store.getState().setEnabled('users', false);
+    store.getState().setEnabled('files', false);
+    expect(store.getState().disabled).toEqual(['users', 'files']);
+    expect(mockDisk['modules-off']).toEqual(['users', 'files']);
+    store.getState().setEnabled('users', true);
+    expect(mockDisk['modules-off']).toEqual(['files']);
   });
 
   it('does not store a module twice', () => {
     const store = freshStore(undefined);
-    store.getState().setEnabled('gst', false);
-    store.getState().setEnabled('gst', false);
-    expect(store.getState().disabled).toEqual(['gst']);
+    store.getState().setEnabled('users', false);
+    store.getState().setEnabled('users', false);
+    expect(store.getState().disabled).toEqual(['users']);
   });
 
   it('switches everything back on', () => {
-    const store = freshStore(['gst', 'tds']);
+    const store = freshStore(['users', 'files']);
     store.getState().enableAll();
     expect(store.getState().disabled).toEqual([]);
     expect(mockDisk['modules-off']).toEqual([]);
   });
 
   it('reads the saved choice before the first screen', () => {
-    expect(freshStore(['pnl', 'users']).getState().disabled).toEqual(['pnl', 'users']);
+    expect(freshStore(['files', 'users']).getState().disabled).toEqual(['files', 'users']);
   });
 
   it('treats an unreadable or wrong saved value as everything on', () => {
     expect(freshStore('garbage').getState().disabled).toEqual([]);
     expect(freshStore({ a: 1 }).getState().disabled).toEqual([]);
-    expect(freshStore(['gst', 5, null]).getState().disabled).toEqual(['gst']);
+    expect(freshStore(['users', 5, null]).getState().disabled).toEqual(['users']);
   });
 });
 
@@ -143,29 +130,28 @@ describe('setModuleEnabled', () => {
   });
 
   it('switches a module on and off', async () => {
-    expect(await setModuleEnabled('gst', false)).toEqual({ ok: true });
-    expect(useModulesStore.getState().disabled).toEqual(['gst']);
-    expect(await setModuleEnabled('gst', true)).toEqual({ ok: true });
+    expect(await setModuleEnabled('users', false)).toEqual({ ok: true });
+    expect(useModulesStore.getState().disabled).toEqual(['users']);
+    expect(await setModuleEnabled('users', true)).toEqual({ ok: true });
     expect(useModulesStore.getState().disabled).toEqual([]);
   });
 
   it('drops the module cache when it goes off and keeps other modules and shared data', async () => {
-    queryClient.setQueryData(['pnl', 2026], { a: 1 });
-    queryClient.setQueryData(['banking', 'accounts'], []);
+    queryClient.setQueryData(['users', 1], { a: 1 });
     queryClient.setQueryData(['files', 'master'], { shared: true });
     queryClient.setQueryData(['files', 'list', {}], { rows: 1 });
-    await setModuleEnabled('pnl', false);
-    expect(queryClient.getQueryData(['pnl', 2026])).toBeUndefined();
-    expect(queryClient.getQueryData(['banking', 'accounts'])).toEqual([]);
+    await setModuleEnabled('users', false);
+    expect(queryClient.getQueryData(['users', 1])).toBeUndefined();
+    expect(queryClient.getQueryData(['files', 'list', {}])).toEqual({ rows: 1 });
     await setModuleEnabled('files', false);
     expect(queryClient.getQueryData(['files', 'list', {}])).toBeUndefined();
     expect(queryClient.getQueryData(['files', 'master'])).toEqual({ shared: true });
   });
 
   it('keeps the cache when a module is switched on', async () => {
-    queryClient.setQueryData(['pnl', 2026], { a: 1 });
-    await setModuleEnabled('pnl', true);
-    expect(queryClient.getQueryData(['pnl', 2026])).toEqual({ a: 1 });
+    queryClient.setQueryData(['users', 1], { a: 1 });
+    await setModuleEnabled('users', true);
+    expect(queryClient.getQueryData(['users', 1])).toEqual({ a: 1 });
   });
 
   it('refuses to switch Telecalling off while DSA is the default calling app', async () => {
@@ -215,12 +201,12 @@ describe('modules store resets', () => {
   it('counts each switch-off per module so the screen starts fresh when it comes back', () => {
     const store = freshStore(undefined);
     expect(store.getState().resets).toEqual({});
-    store.getState().setEnabled('gst', false);
-    store.getState().setEnabled('gst', true);
-    store.getState().setEnabled('gst', false);
-    store.getState().setEnabled('tds', false);
-    expect(store.getState().resets).toEqual({ gst: 2, tds: 1 });
-    store.getState().setEnabled('tds', true);
-    expect(store.getState().resets).toEqual({ gst: 2, tds: 1 });
+    store.getState().setEnabled('users', false);
+    store.getState().setEnabled('users', true);
+    store.getState().setEnabled('users', false);
+    store.getState().setEnabled('files', false);
+    expect(store.getState().resets).toEqual({ users: 2, files: 1 });
+    store.getState().setEnabled('files', true);
+    expect(store.getState().resets).toEqual({ users: 2, files: 1 });
   });
 });

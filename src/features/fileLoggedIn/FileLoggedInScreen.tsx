@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Plus, X } from 'lucide-react-native';
+import { LayoutAnimation, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { toAppError } from '@/api/errors';
-import { FILES_PAGE_SIZE } from '@/api/files';
-import { AlertBar, Pagination } from '@/design/compact';
-import { Button, EmptyState, Text } from '@/design/components';
+import { AlertBar } from '@/design/compact';
+import { EmptyState, Text } from '@/design/components';
 import { StateView } from '@/design/components/StateView';
 import { theme } from '@/design/theme';
 
 import { EntryForm } from './components/EntryForm';
 import { DisbursementNote } from './components/DisbursementNote';
 import { FileCard, type NoteKind } from './components/FileCard';
-import { FOLDER_SURFACE, FolderTabs } from './components/FolderTabs';
+import { BRAND_BLUE, FOLDER_SURFACE, FolderTabs, LINE } from './components/FolderTabs';
 import { NotePad } from './components/NotePad';
 import { PanelHeader } from './components/PanelHeader';
-import { WelcomeHeader } from './components/WelcomeHeader';
+import { WelcomeBand } from './components/WelcomeHeader';
 import { formFromRecord, newFormState, type FormState } from './formState';
 import { useFileList, useFileNotes, useMasterData, useOpenFile } from './hooks';
 import { SIZE } from './layout';
@@ -35,6 +35,16 @@ type Entry =
  * / edit form and each file's Log in note. Presentation and wiring only: ids, the tab's status
  * filter and pagination come from the server.
  */
+/** Animates the next layout change (a tab growing, a record opening) instead of snapping. */
+const smooth = () =>
+  LayoutAnimation.configureNext(
+    LayoutAnimation.create(
+      220,
+      LayoutAnimation.Types.easeInEaseOut,
+      LayoutAnimation.Properties.opacity,
+    ),
+  );
+
 export function FileLoggedInScreen() {
   const insets = useSafeAreaInsets();
   // The notepad's handwriting font, loaded once so it is ready when a note first opens.
@@ -43,12 +53,10 @@ export function FileLoggedInScreen() {
   }, []);
   const master = useMasterData();
 
-  const [page, setPage] = useState(1);
   const [tab, setTab] = useState<FileTab>('inProcess');
   const [chip, setChip] = useState<LostChip>('all');
 
   const list = useFileList({
-    page,
     search: '',
     firmId: 'All',
     bankId: 'All',
@@ -83,6 +91,7 @@ export function FileLoggedInScreen() {
   const total = list.data?.total ?? 0;
 
   const toggleNew = () => {
+    smooth();
     setSuccess(null);
     if (creating) {
       setEntry({ mode: 'none' });
@@ -116,12 +125,12 @@ export function FileLoggedInScreen() {
       ? 'Click "New File Entry" above to register the first client loan file.'
       : 'No files in this tab yet.';
 
-  /** A tab change closes anything open on the old list and starts again at page 1. */
+  /** A tab change closes anything open on the old list and starts again from the top. */
   const changeTab = (next: FileTab) => {
     if (next === tab) return;
+    smooth();
     setTab(next);
     setChip('all');
-    setPage(1);
     setEntry({ mode: 'none' });
     setOpenNote(null);
     setExpanded(new Set());
@@ -129,6 +138,7 @@ export function FileLoggedInScreen() {
 
   /** Opens or closes a record's details; closing also closes its edit form and note. */
   const toggleExpanded = (id: string) => {
+    smooth();
     if (expanded.has(id)) {
       setExpanded((prev) => {
         const next = new Set(prev);
@@ -138,7 +148,11 @@ export function FileLoggedInScreen() {
       if (entry.mode === 'edit' && entry.id === id) setEntry({ mode: 'none' });
       if (openNote?.id === id) setOpenNote(null);
     } else {
-      setExpanded((prev) => new Set(prev).add(id));
+      // Only one record is open at a time: opening this one closes the others, with their edit
+      // form and note.
+      setExpanded(new Set([id]));
+      if (entry.mode === 'edit' && entry.id !== id) setEntry({ mode: 'none' });
+      if (openNote && openNote.id !== id) setOpenNote(null);
     }
   };
 
@@ -173,128 +187,144 @@ export function FileLoggedInScreen() {
     setOpenNote((cur) => (cur?.id === id && cur.kind === 'disb' ? null : { id, kind: 'disb' }));
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + theme.space[4] }]}
-      keyboardShouldPersistTaps="handled"
-      {...rootProps}
-    >
-      <WelcomeHeader />
-      <View>
-        <FolderTabs active={tab} onChange={changeTab} />
-        <View style={[styles.panel, panelCorners(tab)]}>
-          <PanelHeader
-            tab={tab}
-            chip={chip}
-            onChip={(c) => {
-              setChip(c);
-              setPage(1);
-            }}
-          />
-          {list.data?.isSample ? (
-            <AlertBar
-              tone="success"
-              message="Sample data: the backend has no files yet. These records are for review only and cannot be saved."
-            />
-          ) : null}
-          {success ? (
-            <AlertBar tone="success" message={success} onDismiss={() => setSuccess(null)} />
-          ) : null}
-          {error ? (
-            <AlertBar tone="danger" message={error} onDismiss={() => setError(null)} />
-          ) : null}
-
-          <View style={styles.toolbar} {...insideProps}>
-            <Button
-              title={creating ? 'Close Entry Form' : 'New File Entry'}
-              variant={creating ? 'secondary' : 'primary'}
-              onPress={toggleNew}
-              disabled={!masterData}
-              compact
-            />
-          </View>
-
-          {creating ? <View {...insideProps}>{renderForm(false)}</View> : null}
-
-          <StateView
-            isLoading={list.isPending}
-            error={list.error}
-            onRetry={() => list.refetch()}
-            isEmpty={(list.data?.files.length ?? 0) === 0 && !creating}
-            emptyTitle="No file records found"
-            emptyMessage={emptyMessage}
-          >
-            {list.data?.files.length === 0 && creating ? (
-              <EmptyState title="No file records found" />
-            ) : null}
-            {list.data?.files.map((f) => {
-              const editing = entry.mode === 'edit' && entry.id === f.id;
-              return (
-                <FileCard
-                  key={f.id}
-                  file={f}
-                  expanded={expanded.has(f.id)}
-                  onToggle={() => toggleExpanded(f.id)}
-                  editing={editing}
-                  noteData={noteOf(f.id)}
-                  openNote={openNote?.id === f.id ? openNote.kind : null}
-                  onEdit={() => toggleEdit(f.id)}
-                  onStage={(stage) => openStage(f.id, stage)}
-                  onDisbursement={() => toggleDisbursement(f.id)}
-                  form={editing ? renderForm(true) : null}
-                  {...cardInside(f.id, editing)}
-                  note={
-                    openNote?.kind === 'disb' ? (
-                      <DisbursementNote
-                        onClose={() => setOpenNote(null)}
-                        note={noteOf(f.id)}
-                        onChange={(next) => setNote(f.id, next)}
-                      />
-                    ) : (
-                      <NotePad
-                        onClose={() => setOpenNote(null)}
-                        note={noteOf(f.id)}
-                        onChange={(next) => setNote(f.id, next)}
-                      />
-                    )
-                  }
+    <View style={styles.root}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+        keyboardShouldPersistTaps="handled"
+        {...rootProps}
+      >
+        <WelcomeBand />
+        <View style={styles.content}>
+          <View>
+            <FolderTabs active={tab} onChange={changeTab} />
+            <View style={[styles.panel, panelCorners(tab)]}>
+              <PanelHeader
+                tab={tab}
+                count={total}
+                chip={chip}
+                onChip={(c) => {
+                  setChip(c);
+                }}
+              />
+              {list.data?.isSample ? (
+                <AlertBar
+                  tone="success"
+                  message="Sample data: the backend has no files yet. These records are for review only and cannot be saved."
                 />
-              );
-            })}
-            <Pagination
-              page={page}
-              totalPages={list.data?.totalPages ?? 1}
-              totalItems={total}
-              pageSize={FILES_PAGE_SIZE}
-              onPageChange={setPage}
-            />
-          </StateView>
+              ) : null}
+              {success ? (
+                <AlertBar tone="success" message={success} onDismiss={() => setSuccess(null)} />
+              ) : null}
+              {error ? (
+                <AlertBar tone="danger" message={error} onDismiss={() => setError(null)} />
+              ) : null}
 
-          {list.isFetching && !list.isPending ? (
-            <Text variant="caption" tone="tertiary" accessibilityLiveRegion="polite">
-              Updating…
-            </Text>
-          ) : null}
+              {creating ? <View {...insideProps}>{renderForm(false)}</View> : null}
+
+              <StateView
+                isLoading={list.isPending}
+                error={list.error}
+                onRetry={() => list.refetch()}
+                isEmpty={(list.data?.files.length ?? 0) === 0 && !creating}
+                emptyTitle="No file records found"
+                emptyMessage={emptyMessage}
+              >
+                {list.data?.files.length === 0 && creating ? (
+                  <EmptyState title="No file records found" />
+                ) : null}
+                {list.data?.files.map((f) => {
+                  const editing = entry.mode === 'edit' && entry.id === f.id;
+                  return (
+                    <FileCard
+                      key={f.id}
+                      file={f}
+                      expanded={expanded.has(f.id)}
+                      onToggle={() => toggleExpanded(f.id)}
+                      editing={editing}
+                      noteData={noteOf(f.id)}
+                      openNote={openNote?.id === f.id ? openNote.kind : null}
+                      onEdit={() => toggleEdit(f.id)}
+                      onStage={(stage) => openStage(f.id, stage)}
+                      onDisbursement={() => toggleDisbursement(f.id)}
+                      form={editing ? renderForm(true) : null}
+                      {...cardInside(f.id, editing)}
+                      note={
+                        openNote?.kind === 'disb' ? (
+                          <DisbursementNote
+                            onClose={() => setOpenNote(null)}
+                            note={noteOf(f.id)}
+                            onChange={(next) => setNote(f.id, next)}
+                          />
+                        ) : (
+                          <NotePad
+                            onClose={() => setOpenNote(null)}
+                            note={noteOf(f.id)}
+                            onChange={(next) => setNote(f.id, next)}
+                          />
+                        )
+                      }
+                    />
+                  );
+                })}
+              </StateView>
+
+              {list.isFetching && !list.isPending ? (
+                <Text variant="caption" tone="tertiary" accessibilityLiveRegion="polite">
+                  Updating…
+                </Text>
+              ) : null}
+            </View>
+          </View>
         </View>
+      </ScrollView>
+      <View style={[styles.fabWrap, { bottom: theme.space[4] }]} {...insideProps}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={creating ? 'Close Entry Form' : 'New File Entry'}
+          accessibilityState={{ disabled: !masterData }}
+          disabled={!masterData}
+          onPress={toggleNew}
+          style={[styles.fab, !masterData && styles.fabOff]}
+        >
+          {creating ? <X size={26} color="#ffffff" /> : <Plus size={26} color="#ffffff" />}
+        </Pressable>
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
 /** The panel's top corner under the first / last tab is square, so the tab and panel join. */
 const panelCorners = (tab: FileTab) => ({
-  borderTopLeftRadius: tab === FILE_TABS[0]!.key ? 0 : theme.radius.lg,
-  borderTopRightRadius: tab === FILE_TABS[FILE_TABS.length - 1]!.key ? 0 : theme.radius.lg,
+  borderTopLeftRadius: tab === FILE_TABS[0]!.key ? 0 : 22,
+  borderTopRightRadius: tab === FILE_TABS[FILE_TABS.length - 1]!.key ? 0 : 22,
 });
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.colors.canvas },
+  root: { flex: 1, backgroundColor: '#f5f7fd' },
+  scroll: { flex: 1 },
+  fabWrap: { position: 'absolute', right: theme.space[4] },
+  fab: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: BRAND_BLUE,
+    elevation: 6,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  fabOff: { opacity: 0.5 },
   panel: {
     backgroundColor: FOLDER_SURFACE,
-    borderRadius: theme.radius.lg,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: LINE,
     padding: SIZE.pad,
     gap: SIZE.gap,
   },
-  content: { padding: SIZE.pad, gap: SIZE.gap },
-  toolbar: { gap: 8 },
+  content: { padding: SIZE.pad, paddingTop: theme.space[3], gap: SIZE.gap },
 });

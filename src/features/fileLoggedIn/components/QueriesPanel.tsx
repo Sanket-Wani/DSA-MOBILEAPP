@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { StageQueryData } from '../notepad';
-import { palette } from '../palette';
+import { DROP, RULE_HEIGHT, palette } from '../palette';
 
 import { Checkbox } from './Checkbox';
-import { LinkButton, PanelTitle, RemoveButton, RuleRow, SubmittedTag } from './panelParts';
+import { LinkButton, PanelTitle, RemoveButton, RuleRow, useRuleLines } from './panelParts';
 import { NoteInput, NoteText } from './NoteText';
 
 /** "Document needed? - [Yes][No]" switch of a query row. */
-function DocNeededSwitch({
+export function DocNeededSwitch({
   value,
   onChange,
   onPressIn,
@@ -39,7 +39,7 @@ function DocNeededSwitch({
             accessibilityState={{ checked: value === v }}
             onPressIn={onPressIn}
             onPress={() => onChange(v)}
-            hitSlop={6}
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             style={[styles.switchBtn, value === v && styles.switchOn]}
           >
             <NoteText style={[styles.switchText, value === v && styles.switchTextOn]}>
@@ -125,13 +125,7 @@ export function QueriesPanel({ data, onChange }: QueriesPanelProps) {
       <PanelTitle>Query</PanelTitle>
       {data.items.map((q, i) =>
         editing && i === created ? null : (
-          <RuleRow key={i}>
-            <View style={styles.queryMain}>
-              <NoteText style={[styles.queryText, q.done && styles.done]}>
-                <NoteText style={styles.queryNo}>{i + 1}.</NoteText> {q.text}
-              </NoteText>
-              {q.done ? <SubmittedTag /> : null}
-            </View>
+          <QueryRow key={i} n={i + 1} text={q.text} done={q.done}>
             <RemoveButton
               label={`Remove query ${i + 1}`}
               onPress={() => onChange({ ...data, items: data.items.filter((_, k) => k !== i) })}
@@ -145,7 +139,7 @@ export function QueriesPanel({ data, onChange }: QueriesPanelProps) {
                 })
               }
             />
-          </RuleRow>
+          </QueryRow>
         ),
       )}
 
@@ -193,19 +187,44 @@ export function QueriesPanel({ data, onChange }: QueriesPanelProps) {
   );
 }
 
+/** One raised query: its number and text on the paper's rules, wrapping onto further ones. */
+export function QueryRow({
+  n,
+  text,
+  done,
+  children,
+}: {
+  n: number;
+  text: string;
+  done: boolean;
+  children: ReactNode;
+}) {
+  const { rows, onTextLayout } = useRuleLines();
+  return (
+    <RuleRow rows={rows}>
+      <View style={styles.queryMain}>
+        <NoteText style={[styles.queryText, done && styles.done]} onTextLayout={onTextLayout}>
+          <NoteText style={styles.queryNo}>{n}.</NoteText> {text}
+        </NoteText>
+      </View>
+      {children}
+    </RuleRow>
+  );
+}
+
 const styles = StyleSheet.create({
   queryMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  queryText: { fontSize: 12, color: palette.ink },
-  queryNo: { fontWeight: '700', fontSize: 12, color: palette.ink },
+  queryText: { fontSize: 12, lineHeight: RULE_HEIGHT, color: palette.ink, ...DROP },
+  queryNo: { fontWeight: '700', fontSize: 12, lineHeight: RULE_HEIGHT, color: palette.ink },
   done: { textDecorationLine: 'line-through', opacity: 0.6 },
   queryInput: {
     flex: 1,
-    minHeight: 34,
+    height: RULE_HEIGHT - 2,
     fontSize: 12,
     color: palette.ink,
     borderBottomWidth: 1,
     borderBottomColor: palette.inkSoft,
-    paddingVertical: 2,
+    paddingVertical: 0,
   },
   switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   switchLabel: { fontSize: 11, color: palette.inkSoft },
@@ -216,8 +235,14 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     overflow: 'hidden',
   },
-  switchBtn: { paddingHorizontal: 9, paddingVertical: 4, backgroundColor: '#ffffff' },
+  // 22px tall, 20% less than before (about 28px).
+  switchBtn: {
+    height: 22,
+    justifyContent: 'center',
+    paddingHorizontal: 9,
+    backgroundColor: '#ffffff',
+  },
   switchOn: { backgroundColor: palette.formBar },
-  switchText: { fontSize: 11, color: palette.inkSoft },
+  switchText: { fontSize: 11, lineHeight: 14, color: palette.inkSoft },
   switchTextOn: { color: '#ffffff' },
 });

@@ -1,10 +1,12 @@
+import { maskPhoneNumber } from './phone';
 import type { CallLog, LeadContact } from './types';
 
 /**
- * Fictitious demonstration leads, identical to the web screen's built-in data. They are the
- * starting queue and what the reset button restores. No real person's data.
+ * Fictitious demonstration leads, identical to the web screen's built-in data. No real person's
+ * data. The app does not start with these any more (see `INITIAL_LEADS`); the tests do, so that
+ * they keep a fixed, known queue (jest.setup.ts points `INITIAL_LEADS` here).
  */
-export const INITIAL_LEADS: readonly LeadContact[] = [
+export const DEMO_LEADS: readonly LeadContact[] = [
   {
     id: 'lead-dummy-1',
     name: 'Rahul Sharma',
@@ -69,10 +71,37 @@ export const INITIAL_LEADS: readonly LeadContact[] = [
   },
 ];
 
+const lead = (id: string, name: string, rawPhone: string, sort: number): LeadContact => ({
+  id,
+  name,
+  rawPhone,
+  maskedPhone: maskPhoneNumber(rawPhone),
+  status: 'pending',
+  sort,
+});
+
+/**
+ * The queue the app starts with, and what the reset button restores (owner, 2026-11-29): three
+ * real contacts, so Call really dials them through the SIM, then dummy ones. The dummy numbers
+ * start with 5, which no Indian mobile does, so they can never ring a real person.
+ */
+export const INITIAL_LEADS: readonly LeadContact[] = [
+  lead('lead-1', 'Pavan Shimpi', '9322051181', 1),
+  lead('lead-2', 'Vipul Wakalkar', '9881133662', 2),
+  lead('lead-3', 'Pavan Shimpi 2', '7823051181', 3),
+  lead('lead-dummy-1', 'Rahul Sharma', '5550100001', 4),
+  lead('lead-dummy-2', 'Priya Deshmukh', '5550100002', 5),
+  lead('lead-dummy-3', 'Amit Kulkarni', '5550100003', 6),
+  lead('lead-dummy-4', 'Neha Joshi', '5550100004', 7),
+  lead('lead-dummy-5', 'Vikram Patil', '5550100005', 8),
+];
+
 /** One "Earlier" log per already-completed seed lead, as on the web. */
-export function seedCallLogs(): Record<string, CallLog[]> {
+export function seedCallLogs(
+  leads: readonly LeadContact[] = INITIAL_LEADS,
+): Record<string, CallLog[]> {
   const seed: Record<string, CallLog[]> = {};
-  for (const c of INITIAL_LEADS) {
+  for (const c of leads) {
     if (c.status === 'completed') {
       seed[c.id] = [
         {

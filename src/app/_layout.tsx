@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +12,7 @@ import {
   OfflineBanner,
   ToastProvider,
 } from '@/design/components';
+import { loadAppFonts } from '@/design/fonts';
 import { theme } from '@/design/theme';
 import { getConfigResult } from '@/lib/config';
 import { queryClient } from '@/lib/queryClient';
@@ -54,6 +56,12 @@ function Shell() {
 }
 
 export default function RootLayout() {
+  // Hold the first frame until Poppins is ready, so text does not flash in the system font.
+  const [fontsReady, setFontsReady] = useState(false);
+  useEffect(() => {
+    void loadAppFonts().finally(() => setFontsReady(true));
+  }, []);
+  if (!fontsReady) return null;
   return (
     <SafeAreaProvider>
       <ErrorBoundary>

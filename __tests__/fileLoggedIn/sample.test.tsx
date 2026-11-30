@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { FILES_PAGE_SIZE } from '@/api/files';
 import { FileLoggedInScreen } from '@/features/fileLoggedIn/FileLoggedInScreen';
 import {
   SAMPLE_FILES,
@@ -51,9 +50,9 @@ async function renderScreen(files = [] as ReturnType<typeof makeFile>[]) {
   await waitFor(() =>
     expect(screen.queryAllByRole('button', { name: /^Show details of/ }).length).toBeGreaterThan(0),
   );
-  for (const b of screen.queryAllByRole('button', { name: /^Show details of/ })) {
-    await fireEvent.press(b);
-  }
+  // Only one record is open at a time: open the first.
+  const [first] = screen.queryAllByRole('button', { name: /^Show details of/ });
+  if (first) await fireEvent.press(first);
 }
 const press = (name: string | RegExp, index = 0) =>
   fireEvent.press(screen.getAllByRole('button', { name })[index]!);
@@ -114,15 +113,14 @@ describe('sample entries (development build, empty backend)', () => {
 
 describe('sample helpers', () => {
   const empty = { files: [], total: 0, totalPages: 1 };
-  const params = { page: 1, search: '', firmId: 'All', bankId: 'All' };
+  const params = { search: '', firmId: 'All', bankId: 'All' };
 
   it('uses samples only for an unfiltered empty list', () => {
     expect(withSampleFiles(empty, params).isSample).toBe(true);
     expect(withSampleFiles(empty, { ...params, search: 'x' }).isSample).toBe(false);
     expect(withSampleFiles(empty, { ...params, firmId: '2' }).isSample).toBe(false);
-    expect(withSampleFiles(empty, { ...params, page: 2 }).files).toHaveLength(0);
     expect(withSampleFiles({ ...empty, total: 1 }, params).isSample).toBe(false);
-    expect(SAMPLE_FILES.length).toBeLessThanOrEqual(FILES_PAGE_SIZE);
+    expect(withSampleFiles(empty, params).files).toHaveLength(SAMPLE_FILES.length);
   });
 
   it('fills only the empty master lists', () => {

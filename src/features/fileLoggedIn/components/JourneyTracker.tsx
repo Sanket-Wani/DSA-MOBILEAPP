@@ -32,11 +32,11 @@ const C = {
 } as const;
 
 /** Web sizes, a little larger for fingers. The gap between stages carries the connecting line. */
-const NODE = 14;
-const TAB_W = 36;
-const TAB_H = 30;
-const TAB_GAP = 6;
-const STAGE_GAP = 26;
+const NODE = 16;
+const TAB_W = 41;
+const TAB_H = 34;
+const TAB_GAP = 7;
+const STAGE_GAP = 22;
 const LINE_REACH = 14;
 
 type TabSpec = {
@@ -265,7 +265,7 @@ function Node({ title, state }: { title: string; state: JourneyState }) {
     >
       {state === 'pending' ? <Heartbeat /> : null}
       {state === 'done' ? (
-        <Check size={9} strokeWidth={3.5} color="#ffffff" />
+        <Check size={10} strokeWidth={3.5} color="#ffffff" />
       ) : (
         <View
           style={[
@@ -341,7 +341,7 @@ function JourneyTab({
       onLayout={(e) => onLayoutX(e.nativeEvent.layout.x)}
       style={[styles.tab, disabled && styles.tabOff, state === 'active' && styles.tabActive]}
     >
-      <Icon size={15} color={disabled ? C.disabledIcon : C.navy} />
+      <Icon size={17} color={disabled ? C.disabledIcon : C.navy} />
       {completed ? (
         <View testID="journey-badge" style={[styles.badge, { backgroundColor: C.green }]} />
       ) : !disabled ? (
@@ -370,8 +370,8 @@ const styles = StyleSheet.create({
   },
   group: { alignItems: 'center', overflow: 'visible' },
   title: {
-    fontSize: 12,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: '600',
     color: theme.colors.textPrimary,
     marginBottom: 6,

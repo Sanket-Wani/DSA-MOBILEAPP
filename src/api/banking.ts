@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { getApiClient, type ApiClient } from './client';
 import { AppError, toAppError } from './errors';
-import type { UploadPart } from './compliance';
+import type { UploadPart } from '@/lib/upload';
 
 /**
  * Banking (DSA-Web `server/routes/banking.ts`): bank accounts with monthly statement status,

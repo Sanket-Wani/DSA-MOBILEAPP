@@ -10,7 +10,7 @@ import * as Sharing from 'expo-sharing';
 import { simulatedDialer } from '@/features/telecalling/dialer/simulated';
 import { TelecallingScreen } from '@/features/telecalling/TelecallingScreen';
 import { SAMPLE_SHARE_ERROR } from '@/features/telecalling/useTelecalling';
-import { UPLOAD_MESSAGES } from '@/features/telecalling/leadsFile';
+import { LEADS_PICKER_MIME_TYPES, UPLOAD_MESSAGES } from '@/features/telecalling/leadsFile';
 
 jest.mock('expo-file-system', () => {
   class FakeFile {
@@ -130,7 +130,9 @@ describe('Calling Queue panel', () => {
     }
   });
 
-  it('shows no data to the network layer: the module has no API or fetch code', () => {
+  it('touches the network only through the sync layer', () => {
+    // Telecalling shares its queue and logs with the server (owner decision, 2026-11-29), but only
+    // through the sync files: no screen or component talks to the network.
     const dir = path.join(__dirname, '..', '..', 'src', 'features', 'telecalling');
     const files: string[] = [];
     const walk = (d: string) => {
@@ -142,7 +144,9 @@ describe('Calling Queue panel', () => {
     };
     walk(dir);
     expect(files.length).toBeGreaterThan(10);
+    const allowed = ['useTelecallingSync.ts', 'sync.ts'];
     for (const file of files) {
+      if (allowed.includes(path.basename(file))) continue;
       const source = fs.readFileSync(file, 'utf8');
       expect(source).not.toMatch(
         /from ['"]axios['"]|from ['"]@\/api|fetch\(|XMLHttpRequest|WebSocket/,
@@ -209,6 +213,27 @@ describe('call flow', () => {
     expect(screen.getByText('DIALING...')).toBeOnTheScreen();
     await advance(200);
     expect(screen.getByText('CONNECTED')).toBeOnTheScreen();
+  });
+
+  it('the dialer button opens a dial pad and calls a typed number', async () => {
+    await renderScreen();
+    expect(screen.queryByRole('button', { name: 'Call this number' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open dialer' }));
+
+    // Nothing to call until a number is typed.
+    expect(screen.getByRole('button', { name: 'Call this number' })).toBeDisabled();
+    for (const d of ['9', '8', '7', '6', '5']) {
+      await fireEvent.press(screen.getByRole('button', { name: `digit ${d}` }));
+    }
+    expect(screen.getByLabelText('Number 98765')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete last digit' }));
+    expect(screen.getByLabelText('Number 9876')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Call this number' }));
+    // The pad closes and the call starts like any other, with the number joined to the queue.
+    expect(screen.queryByRole('button', { name: 'Call this number' })).toBeNull();
+    expect(screen.getByText('DIALING...')).toBeOnTheScreen();
+    expect(screen.getAllByText('Dialled number').length).toBeGreaterThan(0);
   });
 
   it('counts the timer once per second, only while connected', async () => {
@@ -311,13 +336,29 @@ describe('call flow', () => {
   });
 });
 
-describe('Calling History & Logs panel', () => {
-  it('shows the idle hint until a lead is selected', async () => {
+describe('Lead details with call history', () => {
+  it('shows no details until a lead is tapped, but the latest call is under its name', async () => {
     await renderScreen();
-    expect(screen.getByText('Calling History & Logs')).toBeOnTheScreen();
-    expect(
-      screen.getByText(/Click on any lead in the queue to view its call history\. Press the green/),
-    ).toBeOnTheScreen();
+    expect(screen.queryByText('CALLING HISTORY & LOGS')).toBeNull();
+    // The seeded call of Priya Deshmukh is visible on her row, without opening anything.
+    expect(screen.getByText(/Interested - Follow Up Scheduled · Earlier/)).toBeOnTheScreen();
+    expect(screen.queryByText('No calls made to this lead yet.')).toBeNull();
+  });
+
+  it('opens one lead at a time, attached to it, and closes it on a second tap', async () => {
+    await renderScreen();
+    await fireEvent.press(selectRow('Neha Joshi'));
+    expect(screen.getAllByText('CALLING HISTORY & LOGS')).toHaveLength(1);
+    expect(screen.getByLabelText('Call history of Neha Joshi')).toBeOnTheScreen();
+
+    // Opening another closes the first.
+    await fireEvent.press(selectRow('Priya Deshmukh'));
+    expect(screen.getAllByText('CALLING HISTORY & LOGS')).toHaveLength(1);
+    expect(screen.queryByLabelText('Call history of Neha Joshi')).toBeNull();
+    expect(screen.getByLabelText('Call history of Priya Deshmukh')).toBeOnTheScreen();
+
+    await fireEvent.press(selectRow('Priya Deshmukh'));
+    expect(screen.queryByText('CALLING HISTORY & LOGS')).toBeNull();
   });
 
   it('selecting a lead with no calls shows "0 calls" and the empty message', async () => {
@@ -356,7 +397,10 @@ describe('Upload Leads', () => {
     expect(screen.getByLabelText('10 leads')).toBeOnTheScreen(); // 8 existing + 2 uploaded
     expect(screen.getByText('Test One')).toBeOnTheScreen();
     expect(screen.getByText('Rahul Sharma')).toBeOnTheScreen(); // the old data is kept
-    expect(pick).toHaveBeenCalledWith({ mimeTypes: '*/*' });
+    // The picker offers only spreadsheet files: .xlsx and .csv.
+    expect(pick).toHaveBeenCalledWith({ mimeTypes: LEADS_PICKER_MIME_TYPES });
+    expect(LEADS_PICKER_MIME_TYPES).toContain('text/csv');
+    expect(LEADS_PICKER_MIME_TYPES).not.toContain('*/*');
 
     // The red X restores the seed data and clears the banner.
     await fireEvent.press(screen.getByLabelText('Reset uploaded leads (leads.csv)'));
@@ -367,7 +411,7 @@ describe('Upload Leads', () => {
   });
 
   it('keeps call logs and the selection after an upload', async () => {
-    pick.mockResolvedValue(pickedFile('leads.csv', 'Name,Phone\nTest One,9000000001\n'));
+    pick.mockResolvedValue(pickedFile('leads.csv', 'Name,Phone Number\nTest One,9000000001\n'));
     await renderScreen();
     await fireEvent.press(selectRow('Priya Deshmukh'));
     expect(screen.getByText('1 call')).toBeOnTheScreen();
@@ -382,8 +426,8 @@ describe('Upload Leads', () => {
     ['notes.txt', 'x', UPLOAD_MESSAGES.invalidType],
     ['old.xls', 'x', UPLOAD_MESSAGES.legacyXls],
     ['leads.csv', 'Name,Email\nA,b', /^Invalid file structure!/],
-    ['leads.csv', 'Name,Phone', UPLOAD_MESSAGES.notEnoughData],
-    ['leads.csv', 'Name,Phone\nA,', UPLOAD_MESSAGES.noValidRows],
+    ['leads.csv', 'Name,Phone Number', UPLOAD_MESSAGES.notEnoughData],
+    ['leads.csv', 'Name,Phone Number\nA,', UPLOAD_MESSAGES.noValidRows],
   ])('shows the red banner for %s and keeps the queue', async (name, content, message) => {
     pick.mockResolvedValue(pickedFile(name, content));
     await renderScreen();
@@ -396,7 +440,7 @@ describe('Upload Leads', () => {
   });
 
   it('shows the too-large message for a file over 5 MB', async () => {
-    pick.mockResolvedValue(pickedFile('big.csv', 'Name,Phone\nA,1', 6 * 1024 * 1024));
+    pick.mockResolvedValue(pickedFile('big.csv', 'Name,Phone Number\nA,1', 6 * 1024 * 1024));
     await renderScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Upload Leads' }));
     expect(await screen.findByText(UPLOAD_MESSAGES.tooLarge)).toBeOnTheScreen();
@@ -420,7 +464,7 @@ describe('Upload Leads', () => {
 
   it('replaces an earlier success with an error after a bad second upload', async () => {
     pick
-      .mockResolvedValueOnce(pickedFile('ok.csv', 'Name,Phone\nTest One,9000000001\n'))
+      .mockResolvedValueOnce(pickedFile('ok.csv', 'Name,Phone Number\nTest One,9000000001\n'))
       .mockResolvedValueOnce(pickedFile('bad.txt', 'x'));
     await renderScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Upload Leads' }));

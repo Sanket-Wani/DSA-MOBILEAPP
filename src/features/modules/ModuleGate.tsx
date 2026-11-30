@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { Fragment, useCallback, type ComponentType, type ReactNode } from 'react';
 
+import { canAccess, roleHome, useRoleStore } from '@/state/roleStore';
 import { useModulesStore } from '@/state/modulesStore';
 
 import { firstAvailablePath, homeEnabled, isEnabled } from './registry';
@@ -28,11 +29,14 @@ export function ModuleGate({
   children: ReactNode;
 }) {
   const router = useRouter();
-  const enabled = useModuleEnabled(id);
+  // A module works only while it is switched on AND the signed-in role may see it.
+  const role = useRoleStore((s) => s.role);
+  const allowed = canAccess(role, id);
+  const enabled = useModuleEnabled(id) && allowed;
   const disabled = useModulesStore((s) => s.disabled);
   // A new key after every switch-off, so the module starts fresh when it is switched back on.
   const resets = useModulesStore((s) => (id === 'home' ? 0 : (s.resets[id] ?? 0)));
-  const target = redirectTo ?? firstAvailablePath(disabled);
+  const target = !allowed ? roleHome(role) : (redirectTo ?? firstAvailablePath(disabled));
 
   useFocusEffect(
     useCallback(() => {

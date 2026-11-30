@@ -12,16 +12,15 @@ jest.mock('expo-file-system', () => ({
 }));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(), shareAsync: jest.fn() }));
 
-describe('navigation shell (tabs: Home · Telecalling · Invoices · More)', () => {
-  it('opens on Home inside the tab shell with exactly four tabs', async () => {
+describe('navigation shell (tabs: Home · Telecalling · More)', () => {
+  it('opens on Home inside the tab shell with exactly three tabs', async () => {
     await renderRouter('./src/app');
     await expect(screen).toHavePathname('/');
     expect(screen.getByRole('button', { name: /Home/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Telecalling/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Invoices/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /More/ })).toBeTruthy();
-    // Files was removed (owner decision); it is not in the bar.
-    for (const removed of [/Files/]) {
+    // Files and Invoices were removed (owner decisions); they are not in the bar.
+    for (const removed of [/Files/, /Invoices/]) {
       expect(screen.queryByRole('button', { name: removed })).toBeNull();
     }
   });
@@ -35,49 +34,6 @@ describe('navigation shell (tabs: Home · Telecalling · Invoices · More)', () 
 
     await fireEvent.press(screen.getByRole('button', { name: /Home/ }));
     await expect(screen).toHavePathname('/');
-  });
-
-  it('opens the Invoices tab on Create New Invoice', async () => {
-    await renderRouter('./src/app', { initialUrl: '/invoices' });
-    await expect(screen).toHavePathname('/invoices');
-    expect(screen.getByRole('tab', { name: 'Create New Invoice' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'View Invoices' })).toBeTruthy();
-    expect(screen.getByText('TAX INVOICE')).toBeTruthy();
-  });
-
-  it('lists the modules on More and opens the GST report', async () => {
-    await renderRouter('./src/app', { initialUrl: '/more' });
-    await fireEvent.press(screen.getByRole('button', { name: 'GST report' }));
-    await expect(screen).toHavePathname('/more/gst');
-    expect(screen.getByText(/Statutory GST outward supply and collection report/)).toBeTruthy();
-  });
-
-  it('opens the TDS report from More', async () => {
-    await renderRouter('./src/app', { initialUrl: '/more' });
-    await fireEvent.press(screen.getByRole('button', { name: 'TDS report' }));
-    await expect(screen).toHavePathname('/more/tds');
-    expect(screen.getByText(/Statutory TDS deductions and recovery reconciliation/)).toBeTruthy();
-  });
-
-  it('opens the P&L from More', async () => {
-    await renderRouter('./src/app', { initialUrl: '/more' });
-    await fireEvent.press(screen.getByRole('button', { name: 'P&L' }));
-    await expect(screen).toHavePathname('/more/pnl');
-    expect(screen.getByText('Profit & Loss Statement')).toBeTruthy();
-  });
-
-  it('opens Compliance and Banking from More', async () => {
-    await renderRouter('./src/app', { initialUrl: '/more' });
-    await fireEvent.press(screen.getByRole('button', { name: 'Compliance' }));
-    await expect(screen).toHavePathname('/more/compliance');
-    expect(screen.getByText(/Repository of TDS, GST and ITR filings/)).toBeTruthy();
-  });
-
-  it('opens Banking from More', async () => {
-    await renderRouter('./src/app', { initialUrl: '/more' });
-    await fireEvent.press(screen.getByRole('button', { name: 'Banking' }));
-    await expect(screen).toHavePathname('/more/banking');
-    expect(screen.getByText(/Manage registered bank accounts/)).toBeTruthy();
   });
 
   it('opens Users and Settings from More', async () => {
@@ -125,7 +81,16 @@ describe('navigation shell (tabs: Home · Telecalling · Invoices · More)', () 
     expect(screen.getByRole('button', { name: /Telecalling/ })).toBeTruthy();
   });
 
-  it.each(['/gallery', '/files'])('no longer has the removed screen %s', async (url) => {
+  it.each([
+    '/gallery',
+    '/files',
+    '/invoices',
+    '/more/gst',
+    '/more/tds',
+    '/more/pnl',
+    '/more/compliance',
+    '/more/banking',
+  ])('no longer has the removed screen %s', async (url) => {
     await renderRouter('./src/app', { initialUrl: url });
     expect(screen.getByText('Page not found')).toBeTruthy();
   });

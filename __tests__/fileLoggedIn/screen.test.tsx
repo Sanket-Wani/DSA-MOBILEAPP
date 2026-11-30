@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FileLoggedInScreen } from '@/features/fileLoggedIn/FileLoggedInScreen';
@@ -39,7 +40,7 @@ const metrics = {
 
 /**
  * A record shows only its summary until tapped. Small lists are opened here so a test can reach
- * Edit and the journey; the 12-record default stays closed (pagination tests).
+ * Edit and the journey; the 12-record default stays closed.
  */
 async function renderScreen(
   files = Array.from({ length: 12 }, (_, i) => makeFile(i + 1)),
@@ -60,11 +61,10 @@ async function renderScreen(
   if (expand) await openAll();
 }
 
-/** Opens the details of every record on screen. */
+/** Opens the details of the first record (only one record is open at a time). */
 async function openAll() {
-  for (const b of screen.queryAllByRole('button', { name: /^Show details of/ })) {
-    await fireEvent.press(b);
-  }
+  const [first] = screen.queryAllByRole('button', { name: /^Show details of/ });
+  if (first) await fireEvent.press(first);
 }
 const openCard = (company: string) =>
   fireEvent.press(screen.getByRole('button', { name: `Show details of ${company}` }));
@@ -83,41 +83,39 @@ describe('list', () => {
     await renderScreen();
     const card0 = screen.getByLabelText('File 26HL0001, Demo Company 1, Home Loan');
     expect(within(card0).getByText('Demo Company 1')).toBeOnTheScreen();
-    expect(within(card0).getByText('Firm: Mavin Credits')).toBeOnTheScreen();
-    expect(within(card0).getByText('HDFC Bank')).toBeOnTheScreen();
-    expect(within(card0).queryByText('Client: Client 1')).toBeNull();
+    expect(within(card0).getByText('Client rep: Client 1')).toBeOnTheScreen();
+    expect(within(card0).getByText('GSTN: 27ABCDE1001F1Z5')).toBeOnTheScreen();
+    expect(within(card0).queryByText('Mavin Credits')).toBeNull();
     expect(within(card0).queryByRole('button', { name: /^Edit file/ })).toBeNull();
     expect(within(card0).queryByLabelText('File journey')).toBeNull();
 
     await openCard('Demo Company 1');
-    expect(within(card0).getByText('Client: Client 1')).toBeOnTheScreen();
+    expect(within(card0).getByText('Mavin Credits')).toBeOnTheScreen();
     expect(within(card0).getByRole('button', { name: /^Edit file/ })).toBeOnTheScreen();
     expect(within(card0).getByLabelText('File journey')).toBeOnTheScreen();
     // another record stays closed
     expect(screen.queryAllByLabelText('File journey')).toHaveLength(1);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Hide details of Demo Company 1' }));
-    expect(within(card0).queryByText('Client: Client 1')).toBeNull();
+    expect(within(card0).queryByText('Mavin Credits')).toBeNull();
   });
 
   it('shows the web blocks for each record', async () => {
     await renderScreen();
     await openCard('Demo Company 1');
     const card = screen.getByLabelText('File 26HL0001, Demo Company 1, Home Loan');
+    // The summary (client rep, GSTN) stays; the details add the firm and bank with their reps.
     for (const text of [
-      'Home Loan',
-      '04 Jan 2026',
-      '26HL0001',
       'Demo Company 1',
-      'Client: Client 1',
-      'Anil Kumar',
+      'Client rep: Client 1',
+      'GSTN: 27ABCDE1001F1Z5',
+      'Mavin Credits',
+      'Our rep: Anil Kumar',
       'HDFC Bank',
-      'Manager 1',
+      'Bank rep: Manager 1',
     ]) {
       expect(within(card).getAllByText(text).length).toBeGreaterThan(0);
     }
-    expect(within(card).getByText('Code: C1')).toBeOnTheScreen();
-    expect(within(card).getByText('GSTN: 27ABCDE1001F1Z5')).toBeOnTheScreen();
     expect(within(card).getByRole('button', { name: 'Edit file 26HL0001' })).toBeOnTheScreen();
   });
 
@@ -131,25 +129,20 @@ describe('list', () => {
     expect(within(three).getByText('Source: Walk-in')).toBeOnTheScreen();
   });
 
-  it('requests 10 per page and paginates', async () => {
-    await renderScreen();
-    expect(mockBackend.callsTo('GET', '/api/files')[0]?.params).toMatchObject({
-      page: 1,
-      limit: 10,
-      status: IN_PROCESS,
-    });
-    expect(screen.getByText(/records/)).toHaveTextContent('Showing 1 to 10 of 12 records');
-    expect(screen.queryByText('Demo Company 11')).toBeNull();
-
-    await press('Next page');
-    expect(await screen.findByText('Demo Company 11')).toBeOnTheScreen();
-    expect(screen.getByText(/records/)).toHaveTextContent('Showing 11 to 12 of 12 records');
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeEnabled();
-  });
-
-  it('hides pagination for a single page', async () => {
-    await renderScreen([makeFile(1), makeFile(2)]);
+  it('loads every record, with no pages', async () => {
+    // More than one server page (it returns at most 100 at a time): all of them still show.
+    await renderScreen(
+      Array.from({ length: 105 }, (_, i) => makeFile(i + 1)),
+      false,
+    );
+    expect(mockBackend.callsTo('GET', '/api/files').map((c) => c.params)).toEqual([
+      expect.objectContaining({ page: 1, limit: 100, status: IN_PROCESS }),
+      expect.objectContaining({ page: 2, limit: 100, status: IN_PROCESS }),
+    ]);
+    expect(screen.queryAllByRole('button', { name: /^Show details of/ })).toHaveLength(105);
+    expect(screen.getByText('Demo Company 105')).toBeOnTheScreen();
     expect(screen.queryByText(/records/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
   it('has no search box or Firm / Bank filters', async () => {
@@ -456,6 +449,7 @@ async function completeLogin() {
 async function completeSanction(final: string) {
   await completeLogin();
   await tapStage('Status');
+  await fireEvent.press(screen.getByRole('radio', { name: 'Final Sanction' }));
   await type('Final sanction amount', final);
   await tapStage('Status'); // close the note
 }
@@ -469,7 +463,8 @@ describe('Journey tracker and Log in note', () => {
   it('shows the web journey: Login, Sanction and Disbursement, with only Login open', async () => {
     await renderScreen([makeFile(1)]);
     for (const t of ['Login', 'Sanction', 'Disbursement']) {
-      expect(screen.getByText(t)).toBeOnTheScreen();
+      // The card's own stage pill also says "Login", so more than one match is fine.
+      expect(screen.getAllByText(t).length).toBeGreaterThan(0);
     }
     for (const t of ['Documents', 'Personal Discussion', 'Valuation', 'Legal']) {
       expect(journeyTab(t)).toBeEnabled();
@@ -496,9 +491,12 @@ describe('Journey tracker and Log in note', () => {
     expect(screen.queryByRole('tab', { name: 'Legal' })).toBeNull(); // no title strip any more
     expect(journeyTab('Documents').props.accessibilityState).toMatchObject({ selected: true });
 
-    await tapStage('Documents', 1); // the second record
+    // Opening the second record closes the first one (and its note).
+    await openCard('Demo Company 2');
+    expect(screen.queryByLabelText('Log in note')).toBeNull();
+    await tapStage('Documents');
     expect(screen.getAllByLabelText('Log in note')).toHaveLength(1);
-    await tapStage('Documents', 1);
+    await tapStage('Documents');
     expect(screen.queryByLabelText('Log in note')).toBeNull();
   });
 
@@ -519,9 +517,11 @@ describe('Journey tracker and Log in note', () => {
 
   it('marks a product document Submitted', async () => {
     await open();
-    expect(screen.getAllByText('Submitted')).toHaveLength(1);
-    await fireEvent.press(screen.getByRole('checkbox', { name: 'Property Title Deed' }));
-    expect(screen.getAllByText('Submitted')).toHaveLength(2);
+    // A submitted document is shown by its ticked box (green), not by a tag.
+    const box = () => screen.getByRole('checkbox', { name: 'Property Title Deed' });
+    expect(box()).not.toBeChecked();
+    await fireEvent.press(box());
+    expect(box()).toBeChecked();
   });
 
   it('adds a query as you type, with the Document needed switch, and removes it', async () => {
@@ -543,6 +543,26 @@ describe('Journey tracker and Log in note', () => {
     await tapStage('Personal Discussion');
     await press('Remove query 1');
     expect(screen.queryByText(/Salary slip missing/)).toBeNull();
+  });
+
+  it('keeps a "Document needed? No" query out of the Documents tab but in its own tab', async () => {
+    await open();
+    await tapStage('Personal Discussion');
+    await press('+ Add query');
+    await type('New query', 'Salary slip missing');
+    await fireEvent.press(screen.getByRole('radio', { name: 'No' }));
+    await fireEvent(screen.getByLabelText('New query'), 'submitEditing');
+    await press('+ Add query');
+    await type('New query', 'ITR copy');
+    await fireEvent(screen.getByLabelText('New query'), 'submitEditing');
+
+    await tapStage('Documents');
+    expect(screen.getByRole('checkbox', { name: 'ITR copy (PD)' })).toBeOnTheScreen();
+    expect(screen.queryByRole('checkbox', { name: /Salary slip missing/ })).toBeNull();
+
+    await tapStage('Personal Discussion');
+    expect(screen.getByText(/Salary slip missing/)).toBeOnTheScreen();
+    expect(screen.getByText(/ITR copy/)).toBeOnTheScreen();
   });
 
   it('removes a query whose text is cleared', async () => {
@@ -575,7 +595,14 @@ describe('Journey tracker and Log in note', () => {
     ]) {
       expect(screen.getByRole('radio', { name: label })).not.toBeChecked();
     }
-    expect(screen.getAllByRole('button', { name: 'Upload letter' })).toHaveLength(2); // In-Principle and Final
+    // No letter button until In-Principle or Final Sanction is chosen, and only on that row.
+    expect(screen.queryByRole('button', { name: 'Upload letter' })).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'In-Principle Sanction' }));
+    expect(screen.getAllByRole('button', { name: 'Upload letter' })).toHaveLength(1);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Final Sanction' }));
+    expect(screen.getAllByRole('button', { name: 'Upload letter' })).toHaveLength(1);
+    await fireEvent.press(screen.getByRole('radio', { name: 'On hold' }));
+    expect(screen.queryByRole('button', { name: 'Upload letter' })).toBeNull();
   });
 
   it('picking a status turns the Status dot green but not the Sanction node; Final amount does', async () => {
@@ -594,6 +621,9 @@ describe('Journey tracker and Log in note', () => {
     expect(journeyTab('Disbursement')).toBeDisabled();
 
     await tapStage('Status');
+    // The amount box does not exist until Final Sanction is chosen.
+    expect(screen.queryByLabelText('Final sanction amount')).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Final Sanction' }));
     await type('Final sanction amount', '1000000');
     expect(screen.getByLabelText('Final sanction amount').props.value).toBe('10,00,000');
     await tapStage('Status'); // close
@@ -611,9 +641,25 @@ describe('Journey tracker and Log in note', () => {
     await renderScreen([makeFile(1)]);
     await completeLogin();
     await tapStage('Status');
+    await fireEvent.press(screen.getByRole('radio', { name: 'In-Principle Sanction' }));
     await press('Upload letter', 0);
-    expect(await screen.findByText('sanction-letter.pdf')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Replace letter' })).toBeOnTheScreen();
+    // With a letter on file only the two icon buttons show, in place of the Letter button.
+    expect(await screen.findByRole('button', { name: 'View letter' })).toBeOnTheScreen();
+    // ...and they stay when the status is unchosen (another status picked).
+    await fireEvent.press(screen.getByRole('radio', { name: 'On hold' }));
+    expect(screen.getByRole('button', { name: 'View letter' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete letter' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('radio', { name: 'In-Principle Sanction' }));
+    expect(screen.getByRole('button', { name: 'Delete letter' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Upload letter' })).toBeNull();
+    expect(screen.queryByText('sanction-letter.pdf')).toBeNull();
+
+    // Delete asks first, then brings the Letter button back.
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await press('Delete letter');
+    alert.mock.calls[0]![2]!.find((b) => b.text === 'Delete')!.onPress!();
+    expect(await screen.findByRole('button', { name: 'Upload letter' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'View letter' })).toBeNull();
     expect(mockBackend.calls.filter((c) => c.method !== 'GET')).toHaveLength(0); // nothing uploaded
   });
 
@@ -621,15 +667,31 @@ describe('Journey tracker and Log in note', () => {
     await renderScreen([makeFile(1)]);
     await completeLogin();
     await tapStage('Status');
+    // No reason box (and no way to type one) until its status is chosen.
+    expect(screen.queryByLabelText('On hold reason')).toBeNull();
+    expect(screen.queryByLabelText('Lost - Bank rejected reason')).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Add query' })).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'On hold' }));
     await type('On hold reason', 'Waiting for client');
     expect(screen.getByLabelText('On hold reason').props.value).toBe('Waiting for client');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Lost - Bank rejected' }));
+    expect(screen.queryByLabelText('On hold reason')).toBeNull();
     await type('Lost - Bank rejected reason', 'Low score');
+    await fireEvent.press(screen.getByRole('radio', { name: 'On hold' }));
     expect(screen.getByLabelText('On hold reason').props.value).toBe('Waiting for client');
 
+    await fireEvent.press(screen.getByRole('radio', { name: 'In-Principle Sanction' }));
     await press('+ Add query');
     await type('New query', 'Need ITR');
     await fireEvent(screen.getByLabelText('New query'), 'submitEditing');
-    expect(screen.getByRole('button', { name: '+ Add query (1)' })).toBeOnTheScreen();
+    // the query is listed under In-Principle, with "+ Add query" just below it for the next one
+    expect(screen.getByText(/Need ITR/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '+ Add query' })).toBeOnTheScreen();
+    await press('Remove query 1');
+    expect(screen.queryByText(/Need ITR/)).toBeNull();
+    await press('+ Add query');
+    await type('New query', 'Need ITR');
+    await fireEvent(screen.getByLabelText('New query'), 'submitEditing');
     // the query is listed under Documents > Query
     await tapStage('Documents');
     expect(screen.getByRole('checkbox', { name: 'Need ITR (Sanction)' })).toBeOnTheScreen();
@@ -658,7 +720,8 @@ describe('Journey tracker and Log in note', () => {
     expect(StyleOf(node('Login')).borderColor).toBe(RED);
     await completeLogin();
     expect(StyleOf(node('Login')).backgroundColor).toBe(GREEN);
-    expect(StyleOf(node('Login', 1)).borderColor).toBe(RED); // file 2 untouched
+    await openCard('Demo Company 2');
+    expect(StyleOf(node('Login')).borderColor).toBe(RED); // file 2 untouched
   });
 
   it('keeps each file note data separate and sends nothing to the server', async () => {
@@ -666,7 +729,8 @@ describe('Journey tracker and Log in note', () => {
     const before = mockBackend.calls.length;
     await tapStage('Documents');
     await press('+ Add Co-borrower');
-    await tapStage('Documents', 1);
+    await openCard('Demo Company 2');
+    await tapStage('Documents');
     expect(screen.queryByLabelText('Co-borrower 1 name')).toBeNull(); // file 2 is untouched
     expect(mockBackend.calls.slice(before)).toHaveLength(0);
   });
@@ -892,7 +956,7 @@ describe('Disbursement note', () => {
     const summary = screen.getByLabelText('Disbursement Summary');
     expect(within(summary).getByText('Total Sanctioned -')).toBeOnTheScreen();
     expect(within(summary).getByText('Total Disbursed -')).toBeOnTheScreen();
-    expect(within(summary).getByText('Pending Disbursement -')).toBeOnTheScreen();
+    expect(within(summary).getByText('Pending -')).toBeOnTheScreen();
     expect(within(summary).getAllByText('50,000')).toHaveLength(2); // sanctioned and pending
     expect(within(summary).getByText('0')).toBeOnTheScreen(); // disbursed
     expect(screen.getByLabelText('Not Disbursed')).toBeOnTheScreen();
@@ -1010,7 +1074,7 @@ describe('folder tabs (In-Process / Completed / Lost)', () => {
   it('shows the welcome header and the three tabs, In-Process first', async () => {
     await renderMixedAndOpen('In-Process');
     expect(await screen.findByText('Working Co')).toBeOnTheScreen();
-    expect(screen.getByText('Welcome Sanket')).toBeOnTheScreen();
+    expect(screen.getByText('Welcome Sanket,')).toBeOnTheScreen();
     expect(tab('In-Process')).toBeSelected();
     expect(screen.getByText('In-Process leads')).toBeOnTheScreen();
     expect(screen.queryByText('Done Co')).toBeNull();

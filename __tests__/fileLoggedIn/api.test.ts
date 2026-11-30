@@ -31,27 +31,23 @@ const payload: FilePayload = {
 describe('files API', () => {
   it('lists with the web query and hides Disburse files', async () => {
     const be = makeBackend([makeFile(1), makeFile(2, { status: 'Disburse' }), makeFile(3)]);
-    const res = await listFiles(
-      { page: 2, search: '  acme ', firmId: 'All', bankId: '2' },
-      be.client,
-    );
+    await listFiles({ search: '  acme ', firmId: 'All', bankId: '2' }, be.client);
     expect(be.calls[0]?.params).toEqual({
-      page: 2,
-      limit: 10,
+      page: 1,
+      limit: 100,
       search: 'acme',
       status: 'All',
       firm_id: 'All',
       bank_id: '2',
     });
-    expect(res.files.map((f) => f.id)).toEqual([]); // page 2 of 3 rows is empty
-    const first = await listFiles({ page: 1, search: '', firmId: 'All', bankId: 'All' }, be.client);
+    const first = await listFiles({ search: '', firmId: 'All', bankId: 'All' }, be.client);
     expect(first.files.map((f) => f.status)).not.toContain('Disburse');
     expect(first.total).toBe(3);
   });
 
   it('tolerates nulls from the server', async () => {
     const be = makeBackend([makeFile(1, { source: null, gst_no: null, firm_name: null })]);
-    const res = await listFiles({ page: 1, search: '', firmId: 'All', bankId: 'All' }, be.client);
+    const res = await listFiles({ search: '', firmId: 'All', bankId: 'All' }, be.client);
     expect(res.files[0]).toMatchObject({ source: '', gst_no: '', firm_name: '' });
   });
 
@@ -65,7 +61,7 @@ describe('files API', () => {
       config,
     });
     await expect(
-      listFiles({ page: 1, search: '', firmId: 'All', bankId: 'All' }, be.client),
+      listFiles({ search: '', firmId: 'All', bankId: 'All' }, be.client),
     ).rejects.toThrow();
   });
 

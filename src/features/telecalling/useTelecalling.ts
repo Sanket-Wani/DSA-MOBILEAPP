@@ -6,8 +6,16 @@ import { shareTextFile } from '@/lib/shareFile';
 import { createInitialState, telecallingReducer } from './callState';
 import { cleanNumber, dialer as defaultDialer, type Dialer, type DialerSim } from './dialer';
 import { filterContacts } from './filter';
-import { buildSampleCsv, parseLeadsFile, SAMPLE_FILE_NAME, UPLOAD_MESSAGES } from './leadsFile';
-import { CONNECT_DELAY_MS, TICK_MS, type FilterTab } from './types';
+import {
+  LEADS_PICKER_MIME_TYPES,
+  SAMPLE_FILE_NAME,
+  UPLOAD_MESSAGES,
+  buildSampleCsv,
+  parseLeadsFile,
+} from './leadsFile';
+import { maskPhoneNumber } from './phone';
+import { defaultSyncApi, useTelecallingSync, type TelecallingSyncApi } from './useTelecallingSync';
+import { CONNECT_DELAY_MS, TICK_MS, type FilterTab, type LeadContact } from './types';
 import type { ToggleKey } from './callState';
 
 /**
@@ -40,8 +48,13 @@ export interface SimChoice {
  * The raw phone number is read from the lead only at the moment of dialling and handed to the
  * dialer; it is never put in the reducer, the call state or a message.
  */
-export function useTelecalling(dialer: Dialer = defaultDialer) {
+export function useTelecalling(
+  dialer: Dialer = defaultDialer,
+  sync: TelecallingSyncApi | null = defaultSyncApi,
+) {
   const [state, dispatch] = useReducer(telecallingReducer, undefined, createInitialState);
+  // The queue and every call log are shared with the server, live (see useTelecallingSync).
+  const syncStatus = useTelecallingSync(sync, state, dispatch);
   // Latest state for the async call flow, which must not use the state captured when it started.
   const stateRef = useRef(state);
   useEffect(() => {
@@ -118,9 +131,9 @@ export function useTelecalling(dialer: Dialer = defaultDialer) {
    * there are several, then place the call.
    */
   const startCall = useCallback(
-    async (contactId: string) => {
+    async (contactId: string, added?: LeadContact) => {
       setCallNotice(null);
-      const contact = stateRef.current.contacts.find((c) => c.id === contactId);
+      const contact = added ?? stateRef.current.contacts.find((c) => c.id === contactId);
       if (!contact) return;
 
       if (dialer.mode === 'simulated') {
@@ -161,6 +174,24 @@ export function useTelecalling(dialer: Dialer = defaultDialer) {
     [dialer, dial],
   );
 
+  /** Dial pad: the typed number becomes a lead at the top of the queue and is called. */
+  const dialNumber = useCallback(
+    (typed: string) => {
+      const rawPhone = cleanNumber(typed);
+      if (rawPhone.length < 3) return;
+      const contact: LeadContact = {
+        id: `dialled-${Date.now()}`,
+        name: 'Dialled number',
+        rawPhone,
+        maskedPhone: maskPhoneNumber(rawPhone),
+        status: 'pending',
+      };
+      dispatch({ type: 'addDialled', contact });
+      void startCall(contact.id, contact);
+    },
+    [startCall],
+  );
+
   const chooseSim = useCallback(
     (simId: string) => {
       const choice = simChoice;
@@ -194,7 +225,9 @@ export function useTelecalling(dialer: Dialer = defaultDialer) {
   const uploadLeads = useCallback(async () => {
     let picked;
     try {
-      picked = await File.pickFileAsync({ mimeTypes: '*/*' });
+      // Only spreadsheet files are offered: .xlsx and .csv (Android also labels a .csv from Excel
+      // as application/vnd.ms-excel). What is picked is checked again after, by name and content.
+      picked = await File.pickFileAsync({ mimeTypes: LEADS_PICKER_MIME_TYPES });
     } catch {
       dispatch({ type: 'uploadFailed', message: UPLOAD_MESSAGES.unreadable });
       return;
@@ -233,6 +266,7 @@ export function useTelecalling(dialer: Dialer = defaultDialer) {
 
   return {
     state,
+    syncStatus,
     searchQuery,
     setSearchQuery,
     filterTab,
@@ -241,6 +275,7 @@ export function useTelecalling(dialer: Dialer = defaultDialer) {
     selectedContact,
     selectedLogs,
     startCall,
+    dialNumber,
     endCall,
     callNotice,
     simChoice,

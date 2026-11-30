@@ -11,6 +11,8 @@ export interface LeadContact {
   rawPhone: string;
   maskedPhone: string;
   status: LeadStatus;
+  /** Place in the queue (smaller is higher); shared with the server so every device agrees. */
+  sort?: number;
   /** Seconds. */
   callDuration?: number;
   disposition?: string;
@@ -21,6 +23,8 @@ export interface CallLog {
   id: string;
   /** Pre-formatted display string ("04 Jan 2026, 10:30 AM") or "Earlier" for seeded logs. */
   timestamp: string;
+  /** When the call was made (ISO), for the server; seeded logs have none. */
+  at?: string;
   /** Seconds. */
   duration: number;
   disposition: string;

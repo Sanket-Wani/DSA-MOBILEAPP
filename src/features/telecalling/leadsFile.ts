@@ -4,8 +4,8 @@ import { maskPhoneNumber } from './phone';
 import type { LeadContact } from './types';
 
 /**
- * Lead import. Header matching, validation order and wording follow the web screen exactly, with
- * three documented differences (docs/modules/MOD-TC/PLAN.md): `.xls` is not supported, files over
+ * Lead import. Validation order and wording follow the web screen, except that only the
+ * template's own headers are accepted, and with three documented differences (docs/modules/MOD-TC/PLAN.md): `.xls` is not supported, files over
  * 5 MB are refused, and parser internals are never shown. File content is only ever read in
  * memory and is never logged.
  */
@@ -27,32 +27,13 @@ export const UPLOAD_MESSAGES = {
 export const invalidStructureMessage = (foundColumns: string): string =>
   `Invalid file structure! The file must contain both 'Name' and 'Phone Number' columns. Found columns: [${foundColumns}]. Please check your headers and upload again.`;
 
-const NAME_HEADERS = [
-  'name',
-  'fullname',
-  'clientname',
-  'customername',
-  'contactname',
-  'leadname',
-  'borrowername',
-  'applicantname',
-  'person',
-];
-
-const PHONE_HEADERS = [
-  'phone',
-  'phonenumber',
-  'phoneno',
-  'mobile',
-  'mobilenumber',
-  'mobileno',
-  'contact',
-  'contactnumber',
-  'contactno',
-  'cell',
-  'tel',
-  'telephone',
-];
+/**
+ * The template's own headers, and only those (owner decision 2026-11-29): "Name" and "Phone
+ * Number", ignoring case, spaces and punctuation ("PHONE NUMBER", "phone_number" and so on). Any
+ * other wording ("Mobile", "Contact", ...) is refused as not matching the template.
+ */
+const NAME_HEADERS = ['name'];
+const PHONE_HEADERS = ['phonenumber'];
 
 export type LeadsParseResult = { ok: true; contacts: LeadContact[] } | { ok: false; error: string };
 
@@ -259,6 +240,9 @@ export const SAMPLE_ROWS: readonly (readonly [string, string])[] = [
   ['Vikram Patil', '9822567890'],
   ['Ananya Verma', '9845671234'],
 ];
+
+/** The file kinds the system picker offers for a lead upload. */
+export const LEADS_PICKER_MIME_TYPES = [XLSX_MIME, ...CSV_MIMES, XLS_MIME].join(',');
 
 export const SAMPLE_FILE_NAME = 'telecalling_sample_template.csv';
 

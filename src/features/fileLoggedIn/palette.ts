@@ -32,6 +32,15 @@ export const palette = {
   dangerBorder: '#fecaca',
 } as const;
 
-/** One ruled line of the notepad panels (the web uses 29 px per row). */
-export const RULE_HEIGHT = 34;
-export const STRIP_HEIGHT = 25;
+/**
+ * One ruled line of the notepad panels. Every row is exactly this tall (or a whole number of
+ * them), and text uses it as its line height, so contents sit on the paper's rules.
+ */
+export const RULE_HEIGHT = 28;
+
+/**
+ * Text is written on the line, not between lines: a line box RULE_HEIGHT tall centres its text,
+ * so the text is dropped by this much to sit just above the rule it belongs to.
+ */
+export const DROP = { transform: [{ translateY: 5 }] } as const;
+export const STRIP_HEIGHT = 28;

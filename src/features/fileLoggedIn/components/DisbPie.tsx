@@ -9,7 +9,7 @@ import { NoteText } from './NoteText';
 
 const R = 51.5;
 const C = 52;
-const SIZE = 100;
+const SIZE = 88;
 /** How far the not-yet-disbursed slice is pulled out of a partly disbursed pie. */
 const EXPLODE = 4.5;
 
@@ -39,16 +39,19 @@ export function DisbPie({ chart }: { chart: DisbChart }) {
 
   return (
     <View style={styles.wrap} accessible accessibilityRole="image" accessibilityLabel={status}>
-      <Svg width={SIZE} height={SIZE} viewBox="0 0 104 104" style={styles.svg}>
+      {/* The view box has a margin all round for the slice that is pulled out of the pie, so the
+          drawing can never leave its own box. */}
+      <Svg width={SIZE} height={SIZE} viewBox="-5 -5 114 114" style={styles.svg}>
         <Defs>
           <Pattern
             id={`${id}hatch`}
             patternUnits="userSpaceOnUse"
-            width="5"
-            height="5"
+            // Lines 7.5 apart instead of 5: a third fewer lines in the shaded part.
+            width="7.5"
+            height="7.5"
             patternTransform="rotate(45)"
           >
-            <Line x1="0" y1="0" x2="0" y2="5" stroke={ink} strokeWidth="1" />
+            <Line x1="0" y1="0" x2="0" y2="7.5" stroke={ink} strokeWidth="1" />
           </Pattern>
           <ClipPath id={`${id}clip`}>
             {ratio >= 1 ? (
@@ -93,7 +96,16 @@ export function DisbPie({ chart }: { chart: DisbChart }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'center', paddingTop: 10, gap: 4 },
+  // Bigger than before, and pulled in 6px from the right edge. Its width plus that margin is all
+  // the room the summary box leaves, so the box is not squeezed.
+  wrap: {
+    alignItems: 'center',
+    gap: 4,
+    width: 88,
+    marginRight: 4,
+    // The left edge stays where it was; the extra 4px grows to the right.
+    transform: [{ translateX: -4 }],
+  },
   svg: { overflow: 'visible' },
-  status: { fontSize: 12.15, lineHeight: 20, textAlign: 'center' },
+  status: { fontSize: 10, lineHeight: 14, textAlign: 'center' },
 });

@@ -97,3 +97,50 @@ export function fileStatusVariant(status: string): BadgeVariant {
       return 'neutral';
   }
 }
+
+export type StageLabel = 'Login' | 'Sanction' | 'Disbursement';
+
+/**
+ * Owner decision 2026-11-29: a lead shows one of three stages, whatever finer status the server
+ * holds. Document / Legal / Valuation / PD (and a new file) are Login; In-principle and final
+ * sanction are Sanction; disbursement is Disbursement. A fully disbursed file is already moved to
+ * the Completed tab by its status. Lost reasons (Rejected from Bank, ...) keep their own wording.
+ * Display only: the server value is never changed.
+ */
+export function stageLabel(status: string): string {
+  switch (status) {
+    case 'WIP (Work in Progress)':
+    case 'In Progress':
+    case 'Document Pending':
+    case 'Documents':
+    case 'Legal':
+    case 'Valuation':
+    case 'PD':
+    case 'Query':
+    case 'Eligible':
+      return 'Login';
+    case 'IP Pending':
+    case 'Sanction':
+    case 'In-principle Sanction':
+    case 'Final Sanction':
+      return 'Sanction';
+    case 'Disburse':
+    case 'Disbursement':
+    case 'Approved':
+    case 'Partially Disbursed':
+      return 'Disbursement';
+    default:
+      return status;
+  }
+}
+
+/** Pill colour for a stage label: Login amber, Sanction blue, Disbursement green. */
+export const stageVariant = (status: string): BadgeVariant =>
+  fileStatusVariant(
+    (
+      { Login: 'Valuation', Sanction: 'Sanction', Disbursement: 'Disburse' } as Record<
+        string,
+        string
+      >
+    )[stageLabel(status)] ?? status,
+  );

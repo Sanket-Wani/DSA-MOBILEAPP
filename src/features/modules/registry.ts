@@ -5,12 +5,12 @@ import { MORE_MODULES } from '@/features/more/modules';
  * tab bar, the More list, the Home cards and the route gates, so they cannot disagree.
  *
  * Settings itself is never switchable (it is where the switches are). Home is not a module: it
- * is the tab that holds the File Logged-in and Accounts cards, and it disappears when both are off.
+ * is the tab that holds the File Logged-in card, and it disappears when that is off.
  */
 export type ModuleGroup = 'Tabs' | 'Home cards' | 'More';
 
 export type SwitchableModule = {
-  /** Stable id stored on the device (a route name, or `files` / `accounts` for the Home cards). */
+  /** Stable id stored on the device (a route name, or `files` for the Home card). */
   id: string;
   title: string;
   description: string;
@@ -25,21 +25,9 @@ const FIXED: SwitchableModule[] = [
     group: 'Tabs',
   },
   {
-    id: 'invoices',
-    title: 'Invoices',
-    description: 'Create invoices, view invoices and their remarks and sub-commission.',
-    group: 'Tabs',
-  },
-  {
     id: 'files',
     title: 'File Logged-in',
     description: 'The Home card for logging and tracking loan files.',
-    group: 'Home cards',
-  },
-  {
-    id: 'accounts',
-    title: 'Accounts',
-    description: 'The Home card with the invoice ledger and its remarks.',
     group: 'Home cards',
   },
 ];
@@ -66,11 +54,6 @@ export const MODULE_CACHE: Record<string, readonly (readonly string[])[]> = {
     ['files', 'list'],
     ['files', 'preview'],
   ],
-  accounts: [['accounts']],
-  invoices: [['invoices']],
-  pnl: [['pnl']],
-  compliance: [['compliance']],
-  banking: [['banking']],
   users: [['users']],
 };
 
@@ -78,9 +61,8 @@ export const MODULE_GROUPS: ModuleGroup[] = ['Tabs', 'Home cards', 'More'];
 
 export const isEnabled = (disabled: readonly string[], id: string) => !disabled.includes(id);
 
-/** Home shows while at least one of its two cards is on. */
-export const homeEnabled = (disabled: readonly string[]) =>
-  isEnabled(disabled, 'files') || isEnabled(disabled, 'accounts');
+/** Home shows while its File Logged-in card is on. */
+export const homeEnabled = (disabled: readonly string[]) => isEnabled(disabled, 'files');
 
 /**
  * Where to send someone who opens a switched-off module (a saved link, for example): the first
@@ -89,6 +71,5 @@ export const homeEnabled = (disabled: readonly string[]) =>
 export function firstAvailablePath(disabled: readonly string[]): string {
   if (homeEnabled(disabled)) return '/';
   if (isEnabled(disabled, 'telecalling')) return '/telecalling';
-  if (isEnabled(disabled, 'invoices')) return '/invoices';
   return '/more';
 }

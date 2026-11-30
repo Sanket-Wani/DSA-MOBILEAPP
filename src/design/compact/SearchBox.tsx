@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { theme } from '../theme';
 
 import { SIZE } from './size';
+import { appFontStyle } from '@/design/fonts';
 
 export type SearchBoxProps = {
   value: string;
@@ -25,7 +26,7 @@ export function SearchBox({ value, onChangeText, placeholder, label }: SearchBox
         value={value}
         onChangeText={onChangeText}
         returnKeyType="search"
-        style={styles.input}
+        style={appFontStyle(styles.input)}
       />
       {value ? (
         <Pressable

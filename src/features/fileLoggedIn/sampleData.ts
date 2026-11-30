@@ -1,5 +1,5 @@
 import type { FileListParams, FileListResult, FileRecord } from '@/api/files';
-import { FILES_PAGE_SIZE, FileRecordSchema } from '@/api/files';
+import { FileRecordSchema } from '@/api/files';
 import type { MasterData } from '@/api/masterData';
 import { getConfigResult } from '@/lib/config';
 
@@ -119,9 +119,9 @@ export function withSampleFiles(
   );
   if (samplesEnabled() && unfiltered && result.total === 0 && samples.length > 0) {
     return {
-      files: samples.slice((params.page - 1) * FILES_PAGE_SIZE, params.page * FILES_PAGE_SIZE),
+      files: samples,
       total: samples.length,
-      totalPages: Math.max(1, Math.ceil(samples.length / FILES_PAGE_SIZE)),
+      totalPages: 1,
       isSample: true,
     };
   }

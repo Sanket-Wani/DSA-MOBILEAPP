@@ -19,7 +19,7 @@ import {
   todayIso,
   type NoteData,
 } from '../notepad';
-import { palette } from '../palette';
+import { DROP, RULE_HEIGHT, palette } from '../palette';
 
 import { DisbPie } from './DisbPie';
 import { NoteHeading, NoteShell } from './NoteShell';
@@ -31,7 +31,7 @@ export type DisbursementNoteProps = {
   onClose?: () => void;
 };
 
-const ROW = 32;
+const ROW = RULE_HEIGHT;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
@@ -115,6 +115,11 @@ export function DisbursementNote({ note, onChange, onClose }: DisbursementNotePr
   const rows = entries.length + 3;
   const chart = disbChart(note);
   const dash = (v: number | null) => (v != null ? money(v) : '—');
+  const sumRows = [
+    { label: 'Total Sanctioned -', value: dash(sanction) },
+    { label: 'Total Disbursed -', value: money(total) },
+    { label: 'Pending -', value: dash(sanction != null ? remaining : null) },
+  ];
 
   const dateInput = (
     <NoteInput
@@ -220,16 +225,22 @@ export function DisbursementNote({ note, onChange, onClose }: DisbursementNotePr
     if (last) {
       return (
         <Row key="total" last>
-          <Cell>
+          <Cell total>
             <NoteText style={[styles.cell, styles.bold]}>Total</NoteText>
           </Cell>
-          <Cell>
+          <Cell total>
             <NoteText style={[styles.cell, styles.bold]}>{money(total)}</NoteText>
           </Cell>
         </Row>
       );
     }
-    return <Row key={`empty${i}`} />;
+    // An empty row still has its two cells, so it keeps the grid's lines like every other row.
+    return (
+      <Row key={`empty${i}`}>
+        <Cell />
+        <Cell />
+      </Row>
+    );
   });
 
   return (
@@ -238,13 +249,26 @@ export function DisbursementNote({ note, onChange, onClose }: DisbursementNotePr
 
       <View style={styles.top}>
         <View accessibilityLabel="Disbursement Summary" style={styles.summary}>
-          <NoteText style={[styles.sumTitle, styles.bold]}>Disbursement Summary</NoteText>
-          <SumRow label="Total Sanctioned -" value={dash(sanction)} />
-          <SumRow label="Total Disbursed -" value={money(total)} />
-          <SumRow
-            label="Pending Disbursement -"
-            value={dash(sanction != null ? remaining : null)}
-          />
+          <NoteText style={[styles.sumTitle, styles.bold]} numberOfLines={1}>
+            Disbursement Summary
+          </NoteText>
+          {/* Two columns, so every amount starts at the same place whatever its label's length. */}
+          <View style={styles.sumBody}>
+            <View style={styles.sumCol}>
+              {sumRows.map((r) => (
+                <NoteText key={r.label} style={styles.sumLabel} numberOfLines={1}>
+                  {r.label}
+                </NoteText>
+              ))}
+            </View>
+            <View style={styles.sumCol}>
+              {sumRows.map((r) => (
+                <NoteText key={r.label} style={[styles.sumValue, styles.bold]} numberOfLines={1}>
+                  {r.value}
+                </NoteText>
+              ))}
+            </View>
+          </View>
         </View>
         <DisbPie chart={chart} />
       </View>
@@ -264,61 +288,86 @@ export function DisbursementNote({ note, onChange, onClose }: DisbursementNotePr
   );
 }
 
-function SumRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.sumRow}>
-      <NoteText style={styles.sumLabel}>{label}</NoteText>
-      <NoteText style={[styles.sumValue, styles.bold]}>{value}</NoteText>
-    </View>
-  );
-}
-
-function Row({ children, head, last }: { children?: ReactNode; head?: boolean; last?: boolean }) {
-  return (
-    <View style={[styles.row, !last && styles.rowRule, head && styles.rowHead]}>{children}</View>
-  );
+function Row({ children }: { children?: ReactNode; head?: boolean; last?: boolean }) {
+  return <View style={styles.row}>{children}</View>;
 }
 
 /** Cells are separated by a navy vertical line, as in the web's grid. */
-function Cell({ children }: { children?: ReactNode }) {
-  return <View style={styles.cellBox}>{children}</View>;
+function Cell({ children, total }: { children?: ReactNode; total?: boolean }) {
+  return <View style={[styles.cellBox, total && styles.cellTotal]}>{children}</View>;
 }
 
-const LINE = { borderColor: palette.link };
+/** Lighter than the ink: the grid should frame the figures, not shout over them. */
+const GRID = 'rgba(30, 58, 138, 0.4)';
+const LINE = { borderColor: GRID };
 
 const styles = StyleSheet.create({
   top: {
+    // Summary box at the left, chart at the right, side by side; the table comes below.
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'flex-start',
-    gap: 12,
-    paddingTop: 14,
+    justifyContent: 'space-between',
+    gap: 8,
+    // One blank ruled line under the heading, then the box: four lines tall (title + 3 rows).
+    paddingTop: ROW,
+    minHeight: ROW * 5,
   },
-  summary: { ...LINE, borderWidth: 0.8, paddingHorizontal: 12, flexGrow: 1 },
-  sumTitle: { fontSize: 14.4, lineHeight: ROW },
-  sumRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  sumLabel: { fontSize: 12.15, lineHeight: ROW, paddingLeft: 14 },
-  sumValue: { fontSize: 12.15, lineHeight: ROW },
-  table: { ...LINE, borderWidth: 0.8, borderLeftWidth: 0, marginTop: 18 },
-  row: { flexDirection: 'row', minHeight: ROW },
-  rowRule: { borderBottomWidth: 0.8, borderBottomColor: palette.link },
-  rowHead: {},
+  summary: {
+    ...LINE,
+    borderWidth: 1,
+    paddingHorizontal: 4,
+    // The box is only as wide as its content (its right edge sits just past the longest row),
+    // and the chart takes the room that frees up on the right. Nothing may spill out of it: under
+    // pressure only the labels give way, never the figures.
+    flexShrink: 1,
+    minWidth: 0,
+    overflow: 'hidden',
+    height: ROW * 4,
+  },
+  // The same sizes as the Sanction note: 13 bold for headings, 11.5 for the rest.
+  sumTitle: { fontSize: 13, lineHeight: ROW, ...DROP },
+  sumBody: { flexDirection: 'row', gap: 6 },
+  sumCol: { flexShrink: 1 },
+  // The Sanction note's size (11.5), on one line: wide enough for "Total Sanctioned -".
+  sumLabel: {
+    minWidth: 84,
+    flexShrink: 1,
+    fontSize: 11.5,
+    lineHeight: ROW,
+    paddingLeft: 4,
+    ...DROP,
+  },
+  sumValue: { height: ROW, fontSize: 11.5, lineHeight: ROW, ...DROP },
+  // One blank ruled line above the table; every row is exactly one ruled line tall.
+  // Top and left edges here; every cell draws its own right and bottom edge, so all four sides of
+  // every cell (empty ones too) have the same line.
+  table: {
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderTopColor: GRID,
+    borderLeftColor: GRID,
+    marginTop: ROW,
+  },
+  row: { flexDirection: 'row', height: ROW },
+  // A heavier line above the Total row: its cells add a second pixel on top.
+  cellTotal: { borderTopWidth: 1, borderTopColor: GRID },
   cellBox: {
     flex: 1,
-    minHeight: ROW,
     justifyContent: 'center',
     paddingHorizontal: 10,
-    borderLeftWidth: 0.8,
-    borderLeftColor: palette.link,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderRightColor: GRID,
+    borderBottomColor: GRID,
   },
-  head: { fontSize: 14.4 },
-  cell: { fontSize: 12.15, lineHeight: 20 },
+  head: { fontSize: 14.4, ...DROP },
+  cell: { fontSize: 12.15, lineHeight: 20, ...DROP },
   bold: { fontWeight: '700' },
-  link: { textDecorationLine: 'underline' },
+  link: { fontWeight: '700' },
   flex: { flex: 1 },
   editCell: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   input: {
-    minHeight: 28,
+    height: 22,
     paddingVertical: 0,
     paddingHorizontal: 4,
     fontSize: 12.15,

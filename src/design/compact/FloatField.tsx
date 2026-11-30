@@ -6,6 +6,7 @@ import { theme } from '@/design/theme';
 
 import { fieldPalette as palette } from './palette';
 import { SIZE } from './size';
+import { appFontStyle } from '@/design/fonts';
 
 /**
  * Outlined field with a floating, notched label (the web's `.nfl-field`): the label sits on the
@@ -54,7 +55,11 @@ export function TextField({ label, readOnly, dense, ...input }: TextFieldProps) 
         {...input}
         editable={!readOnly}
         accessibilityLabel={label}
-        style={[styles.input, dense && fieldStyles.dense, readOnly && styles.readonly]}
+        style={appFontStyle([
+          styles.input,
+          dense && fieldStyles.dense,
+          readOnly && styles.readonly,
+        ])}
         placeholderTextColor={theme.colors.textTertiary}
       />
     </FloatField>

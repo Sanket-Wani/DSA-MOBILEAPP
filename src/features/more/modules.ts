@@ -1,12 +1,4 @@
-import {
-  Building2,
-  ChartLine,
-  FileCheck2,
-  FileSpreadsheet,
-  Landmark,
-  Settings,
-  Users,
-} from 'lucide-react-native';
+import { Settings, Users } from 'lucide-react-native';
 import type { ComponentType } from 'react';
 
 /**
@@ -22,36 +14,6 @@ export type MoreModule = {
 };
 
 export const MORE_MODULES: MoreModule[] = [
-  {
-    route: 'gst',
-    title: 'GST report',
-    description: 'Statutory GST outward supply and collection, by firm and month.',
-    Icon: FileSpreadsheet,
-  },
-  {
-    route: 'tds',
-    title: 'TDS report',
-    description: 'Statutory TDS deductions and recovery reconciliation, by firm and month.',
-    Icon: Landmark,
-  },
-  {
-    route: 'pnl',
-    title: 'P&L',
-    description: 'Profit and loss statement for a financial year, by month, quarter or year.',
-    Icon: ChartLine,
-  },
-  {
-    route: 'compliance',
-    title: 'Compliance',
-    description: 'Repository of TDS, GST and ITR filings with upload and verification status.',
-    Icon: FileCheck2,
-  },
-  {
-    route: 'banking',
-    title: 'Banking',
-    description: 'Bank accounts, statement upload, and transactions with ledger heads and remarks.',
-    Icon: Building2,
-  },
   {
     route: 'users',
     title: 'Users',

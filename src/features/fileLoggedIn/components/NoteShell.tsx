@@ -1,8 +1,8 @@
 import { X } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { STRIP_HEIGHT, palette } from '../palette';
+import { RULE_HEIGHT, STRIP_HEIGHT, palette } from '../palette';
 
 import { NoteText } from './NoteText';
 
@@ -10,6 +10,8 @@ import { NoteText } from './NoteText';
 export const CONTENT_LEFT = 48;
 export const CONTENT_RIGHT = 12;
 const MARGIN_LINES = [34, 38];
+/** The heading band at the top (the title) is plain paper: the ruled lines start below it. */
+const HEADING_HEIGHT = RULE_HEIGHT * 2;
 
 /**
  * The sticky-note frame shared by the Log in and Disbursement notes, as on the web: a black strip
@@ -25,6 +27,10 @@ export function NoteShell({
   onClose?: () => void;
   children: ReactNode;
 }) {
+  // The paper's ruled lines: one every RULE_HEIGHT from the top, edge to edge, whatever the
+  // content's height. Every row of the note is a whole number of these, so contents sit on them.
+  const [paperHeight, setPaperHeight] = useState(0);
+  const lines = Math.max(0, Math.floor((paperHeight - HEADING_HEIGHT) / RULE_HEIGHT));
   return (
     <View accessibilityLabel={label} style={styles.note}>
       <View style={styles.strip}>
@@ -36,11 +42,18 @@ export function NoteShell({
             hitSlop={12}
             style={styles.close}
           >
-            <X size={14} strokeWidth={3} color={palette.close} />
+            <X size={15} strokeWidth={3} color={palette.close} />
           </Pressable>
         ) : null}
       </View>
-      <View style={styles.paper}>
+      <View style={styles.paper} onLayout={(e) => setPaperHeight(e.nativeEvent.layout.height)}>
+        {Array.from({ length: lines }, (_, i) => (
+          <View
+            key={i}
+            pointerEvents="none"
+            style={[styles.ruled, { top: HEADING_HEIGHT + (i + 1) * RULE_HEIGHT - 1 }]}
+          />
+        ))}
         {MARGIN_LINES.map((x) => (
           <View key={x} pointerEvents="none" style={[styles.margin, { left: x }]} />
         ))}
@@ -80,6 +93,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundImage: `linear-gradient(135deg, ${palette.paperTop} 0%, ${palette.paperBottom} 100%)`,
   },
+  ruled: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: palette.rule },
   margin: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: palette.margin },
   // The folded corner: a right-angled triangle (top-right corner square) at the bottom left.
   fold: {
@@ -93,15 +107,27 @@ const styles = StyleSheet.create({
     borderTopColor: '#f0b93a',
     borderLeftColor: 'transparent',
   },
-  content: { paddingLeft: CONTENT_LEFT, paddingRight: CONTENT_RIGHT, paddingBottom: 14 },
+  // A whole last line below the content, so the paper ends on a rule.
+  content: { paddingLeft: CONTENT_LEFT, paddingRight: CONTENT_RIGHT, paddingBottom: RULE_HEIGHT },
+  // Two ruled lines tall: the heading sits on the second.
   headingBand: {
+    height: HEADING_HEIGHT,
+    justifyContent: 'flex-end',
+    paddingBottom: 6,
     marginLeft: -CONTENT_LEFT,
     marginRight: -CONTENT_RIGHT,
-    paddingTop: 10,
     paddingLeft: 42,
   },
   // The paper's double rule under the heading, full width.
-  rule: { height: 1, backgroundColor: palette.margin, marginTop: 4 },
-  rule2: { marginTop: 3 },
-  heading: { fontSize: 20, lineHeight: 26, fontWeight: '700' },
+  // The navy double rule at the foot of the heading (the first one is the paper's own line).
+  rule: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 1,
+    backgroundColor: palette.margin,
+  },
+  rule2: { bottom: -4 },
+  heading: { fontSize: 24, lineHeight: 32, fontWeight: '700' },
 });

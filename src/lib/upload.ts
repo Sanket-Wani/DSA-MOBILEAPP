@@ -1,6 +1,7 @@
 import { File } from 'expo-file-system';
 
-import type { UploadPart } from '@/api/compliance';
+/** A picked file as the server receives it in a multipart upload. */
+export type UploadPart = { uri: string; name: string; type: string };
 
 export const MAX_PDF_BYTES = 15 * 1024 * 1024;
 

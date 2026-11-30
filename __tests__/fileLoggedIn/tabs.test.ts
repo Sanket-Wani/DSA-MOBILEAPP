@@ -1,9 +1,12 @@
 import { listFiles } from '@/api/files';
 import { productCode } from '@/features/fileLoggedIn/formState';
+import { productIcon } from '@/features/fileLoggedIn/productIcon';
 import {
   FILE_TABS,
   LOST_CHIPS,
   fileStatusVariant,
+  stageLabel,
+  stageVariant,
   statusesFor,
   tabHeading,
 } from '@/features/fileLoggedIn/tabs';
@@ -74,7 +77,7 @@ describe('listFiles with a status list', () => {
   it('sends the statuses, and keeps Disburse rows when asked for them', async () => {
     const be = makeBackend([makeFile(1, { status: 'Disburse' }), makeFile(2)]);
     const done = await listFiles(
-      { page: 1, search: '', firmId: 'All', bankId: 'All', statuses: ['Disburse', 'Approved'] },
+      { search: '', firmId: 'All', bankId: 'All', statuses: ['Disburse', 'Approved'] },
       be.client,
     );
     expect(be.callsTo('GET', '/api/files')[0]?.params).toMatchObject({
@@ -85,8 +88,63 @@ describe('listFiles with a status list', () => {
 
   it('without a list it still asks for All and hides Disburse (unchanged)', async () => {
     const be = makeBackend([makeFile(1, { status: 'Disburse' }), makeFile(2)]);
-    const r = await listFiles({ page: 1, search: '', firmId: 'All', bankId: 'All' }, be.client);
+    const r = await listFiles({ search: '', firmId: 'All', bankId: 'All' }, be.client);
     expect(be.callsTo('GET', '/api/files')[0]?.params).toMatchObject({ status: 'All' });
     expect(r.files.map((f) => f.status)).not.toContain('Disburse');
+  });
+});
+
+describe('productIcon', () => {
+  it('gives every server product its own icon and falls back for unknown ones', () => {
+    const codes = [
+      'BL',
+      'CRF',
+      'CP',
+      'CF',
+      'CL',
+      'HL',
+      'IP',
+      'LP',
+      'LRD',
+      'LAP',
+      'ML',
+      'OD',
+      'PP',
+      'TL',
+      'UDF',
+      'URL',
+    ];
+    const icons = codes.map((c) => productIcon({ product_acronym: c }));
+    expect(new Set(icons).size).toBe(codes.length);
+    expect(productIcon({ product_acronym: 'ZZZ' })).toBe(productIcon({ product_acronym: '' }));
+  });
+});
+
+describe('stageLabel', () => {
+  it('shows only Login, Sanction or Disbursement for in-flight statuses', () => {
+    for (const s of ['WIP (Work in Progress)', 'Document Pending', 'Legal', 'Valuation', 'Query'])
+      expect(stageLabel(s)).toBe('Login');
+    for (const s of ['IP Pending', 'Sanction']) expect(stageLabel(s)).toBe('Sanction');
+    for (const s of ['Disburse', 'Disbursement']) expect(stageLabel(s)).toBe('Disbursement');
+    expect(stageLabel('Rejected from Bank')).toBe('Rejected from Bank');
+    expect(stageVariant('Legal')).toBe('warning');
+    expect(stageVariant('Sanction')).toBe('info');
+    expect(stageVariant('Disburse')).toBe('success');
+  });
+});
+
+describe('formatTyped', () => {
+  it('puts Indian-style commas in as you type, without relying on the engine locale', () => {
+    const { formatTyped } = jest.requireActual('@/features/fileLoggedIn/notepad') as {
+      formatTyped: (s: string) => string;
+    };
+    expect(formatTyped('1')).toBe('1');
+    expect(formatTyped('1000')).toBe('1,000');
+    expect(formatTyped('12345')).toBe('12,345');
+    expect(formatTyped('100000')).toBe('1,00,000');
+    expect(formatTyped('1000000')).toBe('10,00,000');
+    expect(formatTyped('100000000')).toBe('10,00,00,000');
+    expect(formatTyped('1,00,000.567')).toBe('1,00,000.56');
+    expect(formatTyped('007')).toBe('7');
   });
 });

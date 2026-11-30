@@ -57,7 +57,6 @@ export type FileRecord = z.infer<typeof FileRecordSchema>;
 const PaginationSchema = z.object({ total: z.number(), totalPages: z.number() });
 
 export type FileListParams = {
-  page: number;
   search: string;
   firmId: string;
   bankId: string;
@@ -67,7 +66,8 @@ export type FileListParams = {
 
 export type FileListResult = { files: FileRecord[]; total: number; totalPages: number };
 
-export const FILES_PAGE_SIZE = 10;
+/** The most the server returns in one request (it caps `limit` at this). */
+export const FILES_FETCH_SIZE = 100;
 
 /** The body of POST and PUT (PUT replaces the whole record). */
 export type FilePayload = {
@@ -87,31 +87,40 @@ export type FilePayload = {
 
 export type CreateFileResult = { ids: string[] };
 
+/**
+ * Every file for the tab, not one page: the first request learns how many pages there are, the
+ * rest are fetched together and joined in order. There is no paging on the screen.
+ */
 export async function listFiles(
   params: FileListParams,
   client: ApiClient = getApiClient(),
 ): Promise<FileListResult> {
-  const response = await client.http.get('/api/files', {
-    params: {
-      page: params.page,
-      limit: FILES_PAGE_SIZE,
-      search: params.search.trim(),
-      status: params.statuses?.length ? params.statuses.join(',') : 'All',
-      firm_id: params.firmId,
-      bank_id: params.bankId,
-    },
-  });
-  const parsed = z
-    .object({ files: z.array(FileRecordSchema), pagination: PaginationSchema })
-    .parse(response.data);
+  const fetchPage = async (page: number) => {
+    const response = await client.http.get('/api/files', {
+      params: {
+        page,
+        limit: FILES_FETCH_SIZE,
+        search: params.search.trim(),
+        status: params.statuses?.length ? params.statuses.join(',') : 'All',
+        firm_id: params.firmId,
+        bank_id: params.bankId,
+      },
+    });
+    return z
+      .object({ files: z.array(FileRecordSchema), pagination: PaginationSchema })
+      .parse(response.data);
+  };
+
+  const first = await fetchPage(1);
+  const pages = Math.max(1, first.pagination.totalPages);
+  const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => fetchPage(i + 2)));
+  const all = [first, ...rest].flatMap((p) => p.files);
   return {
     // Without an explicit status list File Logged-in hides files already moved to Disbursement
     // (as the web does). An explicit list (a tab) is shown as asked.
-    files: params.statuses?.length
-      ? parsed.files
-      : parsed.files.filter((f) => f.status !== 'Disburse'),
-    total: parsed.pagination.total,
-    totalPages: Math.max(1, parsed.pagination.totalPages),
+    files: params.statuses?.length ? all : all.filter((f) => f.status !== 'Disburse'),
+    total: first.pagination.total,
+    totalPages: 1,
   };
 }
 

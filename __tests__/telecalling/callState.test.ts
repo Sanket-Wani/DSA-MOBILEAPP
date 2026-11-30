@@ -131,6 +131,7 @@ describe('starting a call', () => {
       {
         id: expect.any(String),
         timestamp: AT_TEXT,
+        at: AT.toISOString(),
         duration: 2,
         disposition: 'Completed',
         notes: '',
@@ -249,6 +250,7 @@ describe('ending a call', () => {
       {
         id: expect.any(String),
         timestamp: AT_TEXT,
+        at: AT.toISOString(),
         duration: 3,
         disposition: 'Interested',
         notes: '',
@@ -319,7 +321,12 @@ describe('uploading leads', () => {
       { type: 'uploadFailed', message: 'old error' },
     );
     const s = run(before, { type: 'loadLeads', contacts: uploaded, fileName: 'leads.csv' });
-    expect(s.contacts).toEqual([...before.contacts, ...uploaded]);
+    // Each uploaded lead takes the next place at the end of the queue.
+    expect(s.contacts.slice(0, before.contacts.length)).toEqual(before.contacts);
+    expect(s.contacts.slice(before.contacts.length)).toEqual(
+      uploaded.map((u, i) => ({ ...u, sort: expect.any(Number) as unknown as number })),
+    );
+    expect(s.contacts.at(-1)!.sort).toBeGreaterThan(s.contacts.at(-2)!.sort!);
     expect(s.contacts).toHaveLength(createInitialState().contacts.length + 2);
     expect(s.callLogs).toEqual(before.callLogs);
     expect(s.activeCall).toEqual(before.activeCall);

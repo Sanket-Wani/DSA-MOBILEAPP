@@ -17,15 +17,15 @@ import {
   type NoteData,
   type QueryKey,
 } from '../notepad';
-import { RULE_HEIGHT, palette } from '../palette';
+import { DROP, RULE_HEIGHT, palette } from '../palette';
 
 import { Checkbox } from './Checkbox';
-import { LinkButton, PanelTitle, RemoveButton, RuleRow, SubmittedTag } from './panelParts';
+import { LinkButton, PanelTitle, RemoveButton, RuleRow, useRuleLines } from './panelParts';
 import { NoteInput, NoteText } from './NoteText';
 
 const NAME_COL = 104;
 const PERSON_COL = 140;
-const HEAD_HEIGHT = 46;
+const HEAD_HEIGHT = RULE_HEIGHT;
 
 export type DocumentsPanelProps = { note: NoteData; onChange: (next: NoteData) => void };
 
@@ -38,9 +38,13 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
   const docs = note.docs;
   const setDocs = (next: typeof docs) => onChange(withDocs(note, next));
 
+  // Only queries that need a document come here; one added with "Document needed?" = No stays in
+  // the tab it was added in. `index` is its place in that tab's list (for ticking it).
   const queryColumns = DOCUMENT_QUERY_COLUMNS.map((c) => ({
     ...c,
-    items: (note.queries[c.key] ?? EMPTY_QUERIES).items,
+    items: (note.queries[c.key] ?? EMPTY_QUERIES).items
+      .map((q, index) => ({ ...q, index }))
+      .filter((q) => q.docNeeded !== false),
   }));
   const hasQueries = queryColumns.some((c) => c.items.length > 0);
 
@@ -105,22 +109,26 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
       <RuleRow />
 
       <PanelTitle>Product Documents</PanelTitle>
-      <RuleRow>
-        <NoteText style={[styles.cellText, styles.flex, styles.bold]}>Document</NoteText>
-        <NoteText style={[styles.cellText, styles.bold]}>Submitted</NoteText>
+      {/* Two columns split by a navy line; the header sits on a navy underline. */}
+      <RuleRow flush last>
+        <View style={styles.pdHead}>
+          <View style={[styles.pdName, styles.pdNameHead]}>
+            <NoteText style={styles.headText}>Document</NoteText>
+          </View>
+          <View style={styles.pdCheck}>
+            <NoteText style={styles.headText} numberOfLines={1}>
+              Submitted
+            </NoteText>
+          </View>
+        </View>
       </RuleRow>
       {LOAN_DOCS.map((d, i) => (
-        <RuleRow key={d}>
-          <View style={[styles.flex, styles.docName]}>
-            <NoteText style={styles.cellText}>{d}</NoteText>
-            {docs.loan[i] ? <SubmittedTag /> : null}
-          </View>
-          <Checkbox
-            label={d}
-            checked={docs.loan[i] ?? false}
-            onChange={(v) => setDocs(setLoanDoc(docs, i, v))}
-          />
-        </RuleRow>
+        <ProductDocRow
+          key={d}
+          name={d}
+          checked={docs.loan[i] ?? false}
+          onChange={(v) => setDocs(setLoanDoc(docs, i, v))}
+        />
       ))}
 
       <RuleRow />
@@ -135,21 +143,18 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
                 <RuleRow>
                   <NoteText style={styles.groupTitle}>{c.label}</NoteText>
                 </RuleRow>
-                {c.items.map((q, i) => (
-                  <RuleRow key={`${c.key}-${i}`}>
-                    <Checkbox
-                      label={`${q.text} (${c.key})`}
-                      checked={q.done}
-                      onChange={(done) => {
-                        const key: QueryKey = c.key;
-                        const current = note.queries[key] ?? EMPTY_QUERIES;
-                        onChange(withQueries(note, key, toggleQueryDone(current, i, done)));
-                      }}
-                    />
-                    <NoteText style={[styles.cellText, styles.flex, q.done && styles.done]}>
-                      {q.text}
-                    </NoteText>
-                  </RuleRow>
+                {c.items.map((q) => (
+                  <QueryLine
+                    key={`${c.key}-${q.index}`}
+                    text={q.text}
+                    done={q.done}
+                    label={`${q.text} (${c.key})`}
+                    onChange={(done) => {
+                      const key: QueryKey = c.key;
+                      const current = note.queries[key] ?? EMPTY_QUERIES;
+                      onChange(withQueries(note, key, toggleQueryDone(current, q.index, done)));
+                    }}
+                  />
                 ))}
               </View>
             ))}
@@ -159,33 +164,101 @@ export function DocumentsPanel({ note, onChange }: DocumentsPanelProps) {
   );
 }
 
+/** A product document: its name (wrapping onto further rules) and its Submitted tick. */
+function ProductDocRow({
+  name,
+  checked,
+  onChange,
+}: {
+  name: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  const { rows, onTextLayout } = useRuleLines();
+  return (
+    <RuleRow flush rows={rows}>
+      <View style={styles.pdName}>
+        <NoteText style={[styles.cellText, styles.flex]} onTextLayout={onTextLayout}>
+          {name}
+        </NoteText>
+      </View>
+      <View style={styles.pdCheck}>
+        <Checkbox
+          label={name}
+          checked={checked}
+          onChange={onChange}
+          checkedColor={palette.loginGreen}
+        />
+      </View>
+    </RuleRow>
+  );
+}
+
+/** A raised query: tick box and text, the text wrapping onto further rules. */
+function QueryLine({
+  text,
+  done,
+  label,
+  onChange,
+}: {
+  text: string;
+  done: boolean;
+  label: string;
+  onChange: (done: boolean) => void;
+}) {
+  const { rows, onTextLayout } = useRuleLines();
+  return (
+    <RuleRow rows={rows}>
+      <Checkbox
+        label={label}
+        checked={done}
+        onChange={onChange}
+        checkedColor={palette.loginGreen}
+      />
+      <NoteText
+        style={[styles.cellText, styles.flex, done && styles.done]}
+        onTextLayout={onTextLayout}
+      >
+        {text}
+      </NoteText>
+    </RuleRow>
+  );
+}
+
 const styles = StyleSheet.create({
-  title: { fontSize: 13, fontWeight: '700', color: palette.ink },
+  title: { fontSize: 15, lineHeight: RULE_HEIGHT, fontWeight: '700', color: palette.ink, ...DROP },
   push: { flex: 1 },
   flex: { flex: 1 },
   bold: { fontWeight: '700' },
   grid: { flexDirection: 'row' },
-  nameCol: { width: NAME_COL },
+  // A navy line splits the Document column from the people.
+  nameCol: { width: NAME_COL, borderRightWidth: 1, borderRightColor: palette.link },
   personCol: { width: PERSON_COL },
   head: {
     height: HEAD_HEIGHT,
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     borderBottomWidth: 1,
     borderBottomColor: palette.link,
     paddingRight: 8,
   },
-  headText: { fontSize: 12, fontWeight: '700', color: palette.ink },
+  headText: {
+    fontSize: 13,
+    lineHeight: RULE_HEIGHT,
+    fontWeight: '700',
+    color: palette.ink,
+    ...DROP,
+  },
   cell: {
-    height: RULE_HEIGHT + 4,
+    height: RULE_HEIGHT,
     justifyContent: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: palette.rule,
   },
   center: { alignItems: 'center' },
-  cellText: { fontSize: 12, color: palette.ink },
-  nameField: { marginHorizontal: 6, justifyContent: 'center' },
+  cellText: { fontSize: 13, lineHeight: RULE_HEIGHT, color: palette.ink, ...DROP },
+  // One ruled line tall, sitting just above the line like the text beside it.
+  nameField: { marginHorizontal: 6, marginBottom: 2, justifyContent: 'center' },
   nameInput: {
-    height: 34,
+    height: 22,
+    paddingVertical: 0,
     borderWidth: 1,
     borderColor: palette.inkSoft,
     borderRadius: 6,
@@ -207,7 +280,32 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff2a1',
   },
   removeAt: { position: 'absolute', right: 2 },
-  docName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  groupTitle: { fontSize: 12, fontWeight: '700', color: palette.ink },
+  pdHead: {
+    flex: 1,
+    flexDirection: 'row',
+    height: RULE_HEIGHT,
+    borderBottomWidth: 1,
+    borderBottomColor: palette.link,
+  },
+  pdName: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    gap: 8,
+    paddingRight: 8,
+    borderRightWidth: 1,
+    borderRightColor: palette.link,
+  },
+  pdNameHead: { alignItems: 'center' },
+  // Just wide enough for the "Submitted" heading; the rest goes to the document names.
+  pdCheck: { width: 66, alignItems: 'center', justifyContent: 'center' },
+  groupTitle: {
+    fontSize: 12,
+    lineHeight: RULE_HEIGHT,
+    fontWeight: '700',
+    color: palette.ink,
+    ...DROP,
+  },
   done: { textDecorationLine: 'line-through', opacity: 0.6 },
 });

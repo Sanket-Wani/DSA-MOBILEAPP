@@ -81,14 +81,11 @@ describe('leadsFromRows', () => {
   });
 
   it.each([
-    ['Name', 'Phone'],
-    ['Full Name', 'Mobile No.'],
-    ['CLIENT NAME', 'Contact Number'],
-    ['Borrower_Name', 'Tel'],
-    ['Applicant Name', 'Cell'],
-    ['Person', 'Telephone'],
-    ['Lead Name', 'phone_no'],
-  ])('accepts the headers "%s" and "%s"', (nameHeader, phoneHeader) => {
+    ['Name', 'Phone Number'],
+    ['NAME', 'PHONE NUMBER'],
+    ['  name ', 'phone_number'],
+    ['Name', 'Phone-Number'],
+  ])('accepts the template headers written as "%s" and "%s"', (nameHeader, phoneHeader) => {
     const result = leadsFromRows([
       [nameHeader, phoneHeader],
       ['Test One', '9876543210'],
@@ -96,9 +93,22 @@ describe('leadsFromRows', () => {
     expect(result.ok).toBe(true);
   });
 
+  it.each([
+    ['Name', 'Phone'],
+    ['Full Name', 'Mobile No.'],
+    ['Client Name', 'Contact Number'],
+    ['Lead Name', 'phone_no'],
+  ])('refuses the headers "%s" and "%s": they are not the template', (nameHeader, phoneHeader) => {
+    const result = leadsFromRows([
+      [nameHeader, phoneHeader],
+      ['Test One', '9876543210'],
+    ]);
+    expect(result.ok).toBe(false);
+  });
+
   it('finds the columns in any position', () => {
     const result = leadsFromRows([
-      ['City', 'Phone', 'Name'],
+      ['City', 'Phone Number', 'Name'],
       ['Pune', '9876543210', 'Test One'],
     ]);
     expect(result).toMatchObject({
@@ -109,7 +119,7 @@ describe('leadsFromRows', () => {
 
   it('accepts numeric cells and trims values', () => {
     const result = leadsFromRows([
-      ['Name', 'Phone'],
+      ['Name', 'Phone Number'],
       ['  Test One  ', 9876543210],
     ]);
     expect(result).toMatchObject({
@@ -120,7 +130,7 @@ describe('leadsFromRows', () => {
 
   it('skips empty rows and rows missing the name or the phone', () => {
     const result = leadsFromRows([
-      ['Name', 'Phone'],
+      ['Name', 'Phone Number'],
       [],
       ['', ''],
       ['Test One', ''],
@@ -131,7 +141,7 @@ describe('leadsFromRows', () => {
   });
 
   it('refuses a file with no data rows', () => {
-    expect(leadsFromRows([['Name', 'Phone']])).toEqual({
+    expect(leadsFromRows([['Name', 'Phone Number']])).toEqual({
       ok: false,
       error: UPLOAD_MESSAGES.notEnoughData,
     });
@@ -163,7 +173,7 @@ describe('leadsFromRows', () => {
   it('refuses a file where no row has both values', () => {
     expect(
       leadsFromRows([
-        ['Name', 'Phone'],
+        ['Name', 'Phone Number'],
         ['Test One', ''],
         ['', '9'],
       ]),
@@ -184,7 +194,9 @@ describe('parseLeadsFile', () => {
   });
 
   it('is case-insensitive about the extension', async () => {
-    const result = await parseLeadsFile(picked('LEADS.CSV', 'Name,Phone\nTest One,9876543210'));
+    const result = await parseLeadsFile(
+      picked('LEADS.CSV', 'Name,Phone Number\nTest One,9876543210'),
+    );
     expect(result.ok).toBe(true);
   });
 
@@ -227,7 +239,7 @@ describe('parseLeadsFile', () => {
   );
 
   it('refuses a file over 5 MB without reading it', async () => {
-    const file = picked('big.csv', 'Name,Phone\nA,1', MAX_UPLOAD_BYTES + 1);
+    const file = picked('big.csv', 'Name,Phone Number\nA,1', MAX_UPLOAD_BYTES + 1);
     const text = jest.spyOn(file, 'text');
     expect(await parseLeadsFile(file)).toEqual({ ok: false, error: UPLOAD_MESSAGES.tooLarge });
     expect(text).not.toHaveBeenCalled();
@@ -235,7 +247,7 @@ describe('parseLeadsFile', () => {
 
   it('accepts a file of exactly 5 MB', async () => {
     const result = await parseLeadsFile(
-      picked('edge.csv', 'Name,Phone\nTest One,9876543210', MAX_UPLOAD_BYTES),
+      picked('edge.csv', 'Name,Phone Number\nTest One,9876543210', MAX_UPLOAD_BYTES),
     );
     expect(result.ok).toBe(true);
   });
@@ -304,14 +316,14 @@ describe('parseLeadsFile: names without an extension (Android document providers
 
   it('reads a .csv by MIME type', async () => {
     const result = await parseLeadsFile(
-      withType('msf:99', 'Name,Phone\nTest One,9876543210', 'text/csv'),
+      withType('msf:99', 'Name,Phone Number\nTest One,9876543210', 'text/csv'),
     );
     expect(result).toMatchObject({ ok: true, contacts: [{ name: 'Test One' }] });
   });
 
   it('treats application/vnd.ms-excel as csv unless it is an old binary .xls', async () => {
     const csv = await parseLeadsFile(
-      withType('msf:99', 'Name,Phone\nTest One,9876543210', 'application/vnd.ms-excel'),
+      withType('msf:99', 'Name,Phone Number\nTest One,9876543210', 'application/vnd.ms-excel'),
     );
     expect(csv.ok).toBe(true);
     const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0]);

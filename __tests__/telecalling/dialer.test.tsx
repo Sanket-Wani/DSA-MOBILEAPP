@@ -276,13 +276,14 @@ describe('default phone app row', () => {
     expect(fake.mocks.requestDefaultDialer).toHaveBeenCalled();
   });
 
-  it('offers the Android settings when it already is', async () => {
+  it('shows nothing at all once it already is the default', async () => {
     const fake = createFakeDialer();
     await renderWith(fake);
     await flush();
-    expect(screen.getByText('DSA is your phone app')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Change default phone app' }));
-    expect(fake.mocks.openDefaultAppSettings).toHaveBeenCalled();
+    expect(screen.queryByText('DSA is your phone app')).toBeNull();
+    expect(screen.queryByText(/phone app/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change default phone app' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set DSA as default phone app' })).toBeNull();
   });
 
   it('is hidden when there is no such thing (iOS, Expo Go)', async () => {

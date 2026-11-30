@@ -9,7 +9,7 @@ export const CARD_GAP = 8;
 export const ROW_HEIGHT = 76 + CARD_GAP;
 
 /** Height the queue list may use before it scrolls inside the screen. */
-export const QUEUE_MAX_HEIGHT = 480;
+export const QUEUE_MAX_HEIGHT = 560;
 
 /** Rows rendered beyond the visible range, on each side. */
 export const OVERSCAN = 6;
@@ -54,5 +54,39 @@ export function visibleRange(
   return {
     start: Math.max(0, first - overscan),
     end: Math.min(count, last + overscan),
+  };
+}
+
+/**
+ * `visibleRange` for a list in which one row (`expanded`) is `extra` px taller than the rest, as a
+ * lead is while its details are open under it. The expanded row is always kept in the range, so
+ * its height stays measured.
+ */
+export function visibleRangeExpanded(
+  offsetY: number,
+  viewportHeight: number,
+  rowHeight: number,
+  count: number,
+  overscan: number,
+  expanded: number,
+  extra: number,
+): WindowRange {
+  if (count <= 0) return { start: 0, end: 0 };
+  if (expanded < 0 || expanded >= count || extra <= 0) {
+    return visibleRange(offsetY, viewportHeight, rowHeight, count, overscan);
+  }
+  const total = count * rowHeight + extra;
+  const offset = Math.min(Math.max(0, offsetY), Math.max(0, total - viewportHeight));
+  // The row that holds a y position (the expanded row spans rowHeight + extra).
+  const rowAt = (y: number) => {
+    if (y < (expanded + 1) * rowHeight + extra)
+      return Math.min(Math.floor(y / rowHeight), expanded);
+    return Math.floor((y - extra) / rowHeight);
+  };
+  const first = rowAt(offset);
+  const last = rowAt(offset + viewportHeight) + 1;
+  return {
+    start: Math.max(0, Math.min(first - overscan, expanded)),
+    end: Math.min(count, Math.max(last + overscan, expanded + 1)),
   };
 }

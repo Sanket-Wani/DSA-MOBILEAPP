@@ -7,11 +7,13 @@ import { colors } from '@/design/tokens';
 import { cardStyle } from '../cardStyle';
 import { hitSlopFor } from '../layout';
 import { palette } from '../palette';
-import type { FilterTab, LeadContact } from '../types';
+import type { CallLog, FilterTab, LeadContact } from '../types';
+import type { SyncStatus } from '../useTelecallingSync';
 
 import { Banner } from './Banner';
 import { CountPill } from './CountPill';
 import { QueueTable } from './QueueTable';
+import { appFontStyle } from '@/design/fonts';
 
 const TABS: { key: FilterTab; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -32,6 +34,9 @@ export interface CallingQueueProps {
   /** Why the last Call press did not start a call (permission, default app, SIM). */
   callNotice: string | null;
   selectedId: string | null;
+  callLogs: Record<string, CallLog[]>;
+  /** Whether the queue and logs are in step with the server. */
+  syncStatus: SyncStatus;
   activeContactId: string | null;
   onUpload: () => void;
   onSample: () => void;
@@ -72,6 +77,7 @@ export function CallingQueue(props: CallingQueueProps) {
               accessibilityLabel={`${contacts.length} leads`}
             />
           </View>
+          {/* Upload on the left, Template on the right, each with its icon and its word. */}
           <View style={styles.actions}>
             {uploadedFileName ? (
               <IconButton
@@ -81,8 +87,13 @@ export function CallingQueue(props: CallingQueueProps) {
                 onPress={props.onReset}
               />
             ) : null}
-            <IconButton label="Sample" icon={Download} onPress={props.onSample} />
-            <IconButton label="Upload Leads" icon={UploadCloud} onPress={props.onUpload} />
+            <IconButton
+              label="Upload Leads"
+              text="Upload"
+              icon={UploadCloud}
+              onPress={props.onUpload}
+            />
+            <IconButton label="Sample" text="Template" icon={Download} onPress={props.onSample} />
           </View>
         </View>
 
@@ -97,7 +108,7 @@ export function CallingQueue(props: CallingQueueProps) {
             autoCorrect={false}
             autoCapitalize="none"
             returnKeyType="search"
-            style={styles.searchInput}
+            style={appFontStyle(styles.searchInput)}
           />
         </View>
 
@@ -131,6 +142,19 @@ export function CallingQueue(props: CallingQueueProps) {
         </View>
       </View>
 
+      {props.syncStatus !== 'off' ? (
+        <Text
+          style={[styles.sync, props.syncStatus === 'offline' && styles.syncOffline]}
+          accessibilityLiveRegion="polite"
+        >
+          {props.syncStatus === 'live'
+            ? '● Live: in step with the server'
+            : props.syncStatus === 'connecting'
+              ? '○ Connecting to the server…'
+              : '○ Offline: changes will be sent when the server is back'}
+        </Text>
+      ) : null}
+
       {callNotice ? <Banner tone="error" message={callNotice} /> : null}
       {uploadError ? <Banner tone="error" message={uploadError} /> : null}
       {uploadSuccess ? <Banner tone="success" message={uploadSuccess} /> : null}
@@ -141,6 +165,7 @@ export function CallingQueue(props: CallingQueueProps) {
         contacts={contacts}
         queueIsEmpty={totalCount === 0}
         selectedId={props.selectedId}
+        callLogs={props.callLogs}
         activeContactId={props.activeContactId}
         onSelect={props.onSelect}
         onCall={props.onCall}
@@ -153,11 +178,14 @@ export function CallingQueue(props: CallingQueueProps) {
 /** Compact square icon button; the label is for screen readers (the icon is self-explanatory). */
 function IconButton({
   label,
+  text,
   icon: Icon,
   onPress,
   color = colors.textPrimary,
 }: {
   label: string;
+  /** A word beside the icon (the button is then as wide as its content). */
+  text?: string;
   icon: typeof Search;
   onPress: () => void;
   color?: string;
@@ -165,15 +193,18 @@ function IconButton({
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={hitSlopFor(36, 36)}
+      // The side-by-side buttons are 8px apart, so their extra touch areas stop at 4px each.
+      hitSlop={text !== undefined ? { top: 10, bottom: 10, left: 4, right: 4 } : hitSlopFor(36, 36)}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.iconButton,
+        text !== undefined && styles.labelledButton,
         pressed && { backgroundColor: colors.actionSecondaryHover },
       ]}
     >
-      <Icon size={18} color={color} />
+      <Icon size={text !== undefined ? 14 : 18} color={color} />
+      {text !== undefined ? <Text style={styles.buttonLabel}>{text}</Text> : null}
     </Pressable>
   );
 }
@@ -195,6 +226,19 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
   },
+  // 40% bigger than the half-size version (56 x 18, icon 10, text 7), icon and word left-aligned.
+  labelledButton: {
+    width: 78,
+    height: 25,
+    borderRadius: 8,
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    gap: 4,
+    paddingHorizontal: 7,
+  },
+  buttonLabel: { color: palette.slate900, fontSize: 10, lineHeight: 14, fontWeight: '600' },
+  sync: { color: palette.green700, fontSize: 11, lineHeight: 15, fontWeight: '600' },
+  syncOffline: { color: palette.amber500 },
   search: { height: 40, justifyContent: 'center' },
   searchIcon: { position: 'absolute', left: 12, zIndex: 1 },
   searchInput: {

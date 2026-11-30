@@ -1,5 +1,26 @@
 import type { SettingsBank, SettingsBankInput } from '@/api/settings';
-import { OTHER_BANKS, SUPPORTED_BANKS } from '@/features/banking/logic';
+
+/** The web's bank list: the four statement banks first, then the others, then "Other". */
+export const SUPPORTED_BANKS = ['Axis Bank', 'Bank of Baroda', 'HDFC Bank', 'ICICI Bank'];
+export const OTHER_BANKS = [
+  'AU Small Finance Bank',
+  'Bandhan Bank',
+  'Bank of India',
+  'Canara Bank',
+  'Central Bank of India',
+  'Federal Bank',
+  'IDFC FIRST Bank',
+  'Indian Bank',
+  'Indian Overseas Bank',
+  'IndusInd Bank',
+  'Kotak Mahindra Bank',
+  'Punjab National Bank',
+  'RBL Bank',
+  'Standard Chartered Bank',
+  'State Bank of India',
+  'Union Bank of India',
+  'Yes Bank',
+];
 
 /** Presentation logic of the web's Settings > Banks tab. */
 

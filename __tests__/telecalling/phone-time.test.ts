@@ -78,3 +78,18 @@ describe('shownFileName', () => {
     expect(shownFileName('msf:1234')).toBe('the selected file');
   });
 });
+
+describe('the app starting contacts', () => {
+  const { INITIAL_LEADS } = jest.requireActual('@/features/telecalling/seed') as {
+    INITIAL_LEADS: readonly { name: string; rawPhone: string; status: string }[];
+  };
+  it('starts with the three real contacts, then dummy numbers that cannot ring anyone', () => {
+    expect(INITIAL_LEADS.slice(0, 3).map((c) => [c.name, c.rawPhone])).toEqual([
+      ['Pavan Shimpi', '9322051181'],
+      ['Vipul Wakalkar', '9881133662'],
+      ['Pavan Shimpi 2', '7823051181'],
+    ]);
+    for (const c of INITIAL_LEADS.slice(3)) expect(c.rawPhone.startsWith('5')).toBe(true);
+    expect(INITIAL_LEADS.every((c) => c.status === 'pending')).toBe(true);
+  });
+});

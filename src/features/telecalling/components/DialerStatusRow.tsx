@@ -10,7 +10,8 @@ import { hitSlopFor } from '../layout';
 import { palette } from '../palette';
 
 /**
- * Whether DSA is the phone's default calling app, with the button to change it. Shown only where
+ * Whether DSA is the phone's default calling app, with the button to make it the default (shown
+ * only while it is not). Shown only where
  * that concept exists (the Android development build). It re-checks when the app comes back to
  * the foreground, since the user may have changed the default in Android settings.
  */
@@ -32,29 +33,27 @@ export function DialerStatusRow({ dialer }: { dialer: Dialer }) {
     return () => sub.remove();
   }, [native, refresh]);
 
-  if (!native || isDefault === null) return null;
+  // Once DSA is the default phone app there is nothing to say or do here: the row is not shown.
+  if (!native || isDefault === null || isDefault) return null;
 
   const onPress = () => {
-    if (isDefault) void dialer.openDefaultAppSettings();
-    else void dialer.requestDefaultDialer().then(refresh, refresh);
+    void dialer.requestDefaultDialer().then(refresh, refresh);
   };
 
   return (
     <View style={[cardStyle.surface, styles.row]}>
-      <View style={[styles.icon, isDefault ? styles.iconOn : styles.iconOff]}>
-        <PhoneCall size={18} color={isDefault ? palette.green700 : palette.slate500} />
+      <View style={[styles.icon, styles.iconOff]}>
+        <PhoneCall size={18} color={palette.slate500} />
       </View>
-      <Text style={styles.text}>
-        {isDefault ? 'DSA is your phone app' : 'Set DSA as your phone app to place calls'}
-      </Text>
+      <Text style={styles.text}>Set DSA as your phone app to place calls</Text>
       <Pressable
         onPress={onPress}
         hitSlop={hitSlopFor(88, 32)}
         accessibilityRole="button"
-        accessibilityLabel={isDefault ? 'Change default phone app' : 'Set DSA as default phone app'}
+        accessibilityLabel="Set DSA as default phone app"
         style={styles.button}
       >
-        <Text style={styles.buttonText}>{isDefault ? 'Change' : 'Set default'}</Text>
+        <Text style={styles.buttonText}>Set default</Text>
       </Pressable>
     </View>
   );
@@ -63,7 +62,6 @@ export function DialerStatusRow({ dialer }: { dialer: Dialer }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 },
   icon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  iconOn: { backgroundColor: palette.greenDot },
   iconOff: { backgroundColor: palette.slate100 },
   text: { flex: 1, color: palette.slate700, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   button: {

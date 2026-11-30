@@ -1,5 +1,6 @@
 import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
 
+import { appFontStyle } from '../fonts';
 import { theme, type TextVariant } from '../theme';
 
 export type TextTone = 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'danger' | 'success';
@@ -20,6 +21,9 @@ export type TextProps = RNTextProps & {
 
 export function Text({ variant = 'body', tone = 'primary', style, ...rest }: TextProps) {
   return (
-    <RNText style={[theme.textVariants[variant], { color: toneColor[tone] }, style]} {...rest} />
+    <RNText
+      style={appFontStyle([theme.textVariants[variant], { color: toneColor[tone] }, style])}
+      {...rest}
+    />
   );
 }

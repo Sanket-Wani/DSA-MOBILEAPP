@@ -1,6 +1,5 @@
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 
-import { findDocType, validateSlot } from '@/features/compliance/config';
 import { createApiClient, type ApiClient } from '@/api/client';
 
 /**
@@ -423,69 +422,6 @@ export function makeBackend(initial: FakeFile[] = []): FakeBackend {
       const f = backend.pnl.folders.find((x) => x.id === Number(folder[1]));
       if (!f) return fail(config, 404, { error: 'Master folder not found.' });
       f.category = category as string;
-      return respond(config, 200, { success: true });
-    }
-    if (method === 'GET' && path === '/api/compliance/documents') {
-      const p = config.params as { firm_id: number; fy: string };
-      return respond(config, 200, {
-        documents: backend.compliance.filter((d) => d.firm_id === p.firm_id && d.fy === p.fy),
-      });
-    }
-    if (method === 'POST' && path === '/api/compliance/documents') {
-      const form = config.data as FormData;
-      const f: Record<string, unknown> = {};
-      ['fy', 'category', 'document_type', 'period', 'firm_id'].forEach((k) => {
-        f[k] = form.get(k);
-      });
-      // Under Jest the multipart part is Node's FormData, which keeps only a stand-in for the
-      // React Native {uri, name, type} object, so the file name is a fixed one here.
-      const file = form.has('file') ? { name: 'upload.pdf' } : undefined;
-      if (!file) return fail(config, 400, { error: 'No PDF file uploaded.' });
-      const invalid = validateSlot(
-        String(f.fy),
-        String(f.category),
-        String(f.document_type),
-        String(f.period),
-      );
-      if (invalid) return fail(config, 400, { error: invalid });
-      const multiple = findDocType(String(f.category), String(f.document_type))?.multiple;
-      const same = backend.compliance.filter(
-        (d) =>
-          d.firm_id === Number(f.firm_id) &&
-          d.fy === f.fy &&
-          d.category === f.category &&
-          d.document_type === f.document_type &&
-          d.period === f.period,
-      );
-      if (!multiple) backend.compliance = backend.compliance.filter((d) => !same.includes(d));
-      const doc = {
-        id: ++created,
-        firm_id: Number(f.firm_id),
-        fy: f.fy,
-        category: f.category,
-        document_type: f.document_type,
-        period: f.period,
-        seq: multiple ? same.length + 1 : 1,
-        original_filename: file.name ?? 'file.pdf',
-        size_bytes: 1000,
-        uploaded_by_name: 'Admin',
-        uploaded_at: '2026-11-27T10:00:00.000Z',
-        verified: false,
-        verified_by_name: null,
-        verified_at: null,
-      };
-      backend.compliance.push(doc);
-      return respond(config, 201, { document: doc });
-    }
-    const cdoc = /^\/api\/compliance\/documents\/(\d+)(\/verify)?$/.exec(path);
-    if (cdoc && (method === 'PUT' || method === 'DELETE')) {
-      const d = backend.compliance.find((x) => x.id === Number(cdoc[1]));
-      if (!d) return fail(config, 404, { error: 'Document not found.' });
-      if (method === 'PUT') {
-        d.verified = (body as { verified?: boolean }).verified !== false;
-        return respond(config, 200, { document: d });
-      }
-      backend.compliance = backend.compliance.filter((x) => x !== d);
       return respond(config, 200, { success: true });
     }
     // ---- Settings > Banks ----

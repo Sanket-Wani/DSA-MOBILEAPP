@@ -38,9 +38,30 @@ export type TelecallingAction =
   | { type: 'pressKey'; key: string }
   | { type: 'endCall'; at: Date }
   | { type: 'select'; contactId: string }
+  | { type: 'addDialled'; contact: LeadContact }
   | { type: 'loadLeads'; contacts: LeadContact[]; fileName: string }
   | { type: 'uploadFailed'; message: string }
-  | { type: 'resetLeads' };
+  | { type: 'resetLeads' }
+  /** The server's queue and logs, replacing what the phone has (the first load). */
+  | { type: 'syncReplace'; contacts: LeadContact[]; callLogs: Record<string, CallLog[]> }
+  /** Changes made on another device: leads and logs to add or update, and ids removed. */
+  | {
+      type: 'syncMerge';
+      leads: LeadContact[];
+      logs: { leadId: string; log: CallLog }[];
+      removedLeadIds: string[];
+      removedLogIds: string[];
+    };
+
+const bySort = (a: LeadContact, b: LeadContact) => (a.sort ?? 0) - (b.sort ?? 0);
+const sortsOf = (contacts: readonly LeadContact[]) => contacts.map((c) => c.sort ?? 0);
+/** One above the top of the queue, so a new lead goes first. */
+const topSort = (contacts: readonly LeadContact[]) =>
+  contacts.length ? Math.min(...sortsOf(contacts)) - 1 : 1;
+/** One below the end of the queue. */
+const bottomSort = (contacts: readonly LeadContact[]) =>
+  contacts.length ? Math.max(...sortsOf(contacts)) + 1 : 1;
+const newestFirst = (a: CallLog, b: CallLog) => (b.at ?? '').localeCompare(a.at ?? '');
 
 export function createInitialState(): TelecallingState {
   return {
@@ -75,6 +96,7 @@ function completeCall(state: TelecallingState, at: Date): TelecallingState {
   const log: CallLog = {
     id: `log-${at.getTime()}-${existing.length}`,
     timestamp: formatDateTime(at),
+    at: at.toISOString(),
     duration: call.duration,
     disposition,
     notes: call.notes,
@@ -177,6 +199,7 @@ export function telecallingReducer(
       const log: CallLog = {
         id: `log-${action.at.getTime()}-${existing.length}`,
         timestamp: formatDateTime(action.at),
+        at: action.at.toISOString(),
         duration: 0,
         disposition: 'Dialled',
         notes: '',
@@ -225,14 +248,30 @@ export function telecallingReducer(
       return completeCall(state, action.at);
 
     case 'select':
-      return { ...state, selectedId: action.contactId };
+      // Tapping the lead that is already open closes its details.
+      return {
+        ...state,
+        selectedId: state.selectedId === action.contactId ? null : action.contactId,
+      };
+
+    case 'addDialled':
+      // A number typed on the dial pad joins the top of the queue, so it is called, logged and
+      // shown like any other lead.
+      return {
+        ...state,
+        contacts: [{ ...action.contact, sort: topSort(state.contacts) }, ...state.contacts],
+        selectedId: action.contact.id,
+      };
 
     case 'loadLeads':
       // Uploaded leads are ADDED to the queue: the existing contacts, their call logs, the
       // selection and any call in progress are kept (owner decision 2026-11-27; the web replaces).
       return {
         ...state,
-        contacts: [...state.contacts, ...action.contacts],
+        contacts: [
+          ...state.contacts,
+          ...action.contacts.map((c, i) => ({ ...c, sort: bottomSort(state.contacts) + i })),
+        ],
         uploadedFileName: action.fileName,
         uploadError: null,
         uploadSuccess: `Successfully loaded ${action.contacts.length} contacts from "${action.fileName}"!`,
@@ -240,6 +279,58 @@ export function telecallingReducer(
 
     case 'uploadFailed':
       return { ...state, uploadError: action.message, uploadSuccess: null };
+
+    case 'syncReplace': {
+      // The call in progress is this phone's own: keep its lead and its status.
+      const activeId = state.activeCall?.contactId;
+      let contacts = action.contacts.map((c) =>
+        c.id === activeId ? { ...c, status: 'in-call' as const } : c,
+      );
+      if (activeId && !contacts.some((c) => c.id === activeId)) {
+        const mine = state.contacts.find((c) => c.id === activeId);
+        if (mine) contacts = [...contacts, mine];
+      }
+      return {
+        ...state,
+        contacts: contacts.sort(bySort),
+        callLogs: action.callLogs,
+        selectedId: contacts.some((c) => c.id === state.selectedId) ? state.selectedId : null,
+      };
+    }
+
+    case 'syncMerge': {
+      const activeId = state.activeCall?.contactId;
+      const removed = new Set(action.removedLeadIds.filter((id) => id !== activeId));
+      const incoming = new Map(action.leads.map((c) => [c.id, c]));
+      const kept = state.contacts
+        .filter((c) => !removed.has(c.id))
+        .map((c) => {
+          const next = incoming.get(c.id);
+          incoming.delete(c.id);
+          if (!next) return c;
+          return c.id === activeId ? { ...next, status: 'in-call' as const } : next;
+        });
+      const contacts = [...kept, ...incoming.values()].sort(bySort);
+
+      const callLogs: Record<string, CallLog[]> = { ...state.callLogs };
+      for (const id of removed) delete callLogs[id];
+      const gone = new Set(action.removedLogIds);
+      if (gone.size > 0) {
+        for (const [leadId, list] of Object.entries(callLogs)) {
+          callLogs[leadId] = list.filter((l) => !gone.has(l.id));
+        }
+      }
+      for (const { leadId, log } of action.logs) {
+        const list = callLogs[leadId] ?? [];
+        callLogs[leadId] = [...list.filter((l) => l.id !== log.id), log].sort(newestFirst);
+      }
+      return {
+        ...state,
+        contacts,
+        callLogs,
+        selectedId: contacts.some((c) => c.id === state.selectedId) ? state.selectedId : null,
+      };
+    }
 
     case 'resetLeads':
       return { ...createInitialState() };

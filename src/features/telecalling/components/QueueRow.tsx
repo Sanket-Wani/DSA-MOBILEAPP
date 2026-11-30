@@ -8,14 +8,19 @@ import { cardStyle } from '../cardStyle';
 import { CARD_GAP, hitSlopFor, ROW_HEIGHT } from '../layout';
 import { palette } from '../palette';
 import { formatDuration } from '../time';
-import type { LeadContact } from '../types';
+import type { CallLog, LeadContact } from '../types';
 
 import { LeadAvatar } from './LeadAvatar';
+import { LeadDetail } from './LeadDetail';
 
 export interface QueueRowProps {
   contact: LeadContact;
   isSelected: boolean;
   isInCall: boolean;
+  /** Every call logged for this lead, newest first. */
+  logs: CallLog[];
+  /** Reports the height of the opened details, so the list can place the rows after it. */
+  onDetailHeight?: (height: number) => void;
   onSelect: (id: string) => void;
   onCall: (id: string) => void;
   onEnd: () => void;
@@ -25,7 +30,17 @@ export interface QueueRowProps {
  * One lead as a card: avatar tile, name and call status, and the Call button. The phone number is
  * deliberately not shown anywhere. Tapping the card shows the lead's call history.
  */
-function QueueRowBase({ contact, isSelected, isInCall, onSelect, onCall, onEnd }: QueueRowProps) {
+function QueueRowBase({
+  contact,
+  isSelected,
+  isInCall,
+  logs,
+  onDetailHeight,
+  onSelect,
+  onCall,
+  onEnd,
+}: QueueRowProps) {
+  const last = logs[0];
   const isCompleted = contact.status === 'completed';
   const duration = formatDuration(contact.callDuration ?? 0);
 
@@ -76,6 +91,13 @@ function QueueRowBase({ contact, isSelected, isInCall, onSelect, onCall, onEnd }
             ) : (
               <Text style={[styles.status, { color: palette.slate400 }]}>Not called yet</Text>
             )}
+            {/* The latest call, right under the name: its outcome and when. */}
+            {last ? (
+              <Text style={styles.lastCall} numberOfLines={1}>
+                {last.disposition} · {last.timestamp}
+                {logs.length > 1 ? ` · ${logs.length} calls` : ''}
+              </Text>
+            ) : null}
           </View>
         </Pressable>
 
@@ -112,6 +134,13 @@ function QueueRowBase({ contact, isSelected, isInCall, onSelect, onCall, onEnd }
 
         {isSelected ? <View pointerEvents="none" style={styles.selectedOutline} /> : null}
       </View>
+
+      {/* Opened: all of this lead's logs, attached under it. */}
+      {isSelected ? (
+        <View onLayout={(e) => onDetailHeight?.(e.nativeEvent.layout.height)}>
+          <LeadDetail contact={contact} logs={logs} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -120,9 +149,9 @@ export const QueueRow = memo(QueueRowBase);
 
 const styles = StyleSheet.create({
   // Fixed-height slot (card + gap) so the list can be windowed.
-  slot: { height: ROW_HEIGHT, paddingBottom: CARD_GAP },
+  slot: { paddingBottom: CARD_GAP },
   card: {
-    flex: 1,
+    height: ROW_HEIGHT - CARD_GAP,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -134,6 +163,7 @@ const styles = StyleSheet.create({
   name: { color: palette.slate900, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   called: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   status: { fontSize: 12, lineHeight: 16, marginTop: 2 },
+  lastCall: { color: palette.slate500, fontSize: 11, lineHeight: 15, marginTop: 1 },
   callButton: {
     height: 36,
     paddingHorizontal: 14,

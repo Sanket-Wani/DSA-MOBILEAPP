@@ -94,11 +94,21 @@ export const MAX_SANCTION = 10_00_00_000;
 /** "Document needed?" default, and the role label of person column `n` (0 = Borrower). */
 export const roleLabel = (n: number) => (n === 0 ? 'Borrower' : `Co-borrower ${n}`);
 
+/**
+ * Indian grouping (last three digits, then pairs) done by hand: the phone's JS engine may not
+ * ship the en-IN locale, in which case toLocaleString would not put the commas where they belong.
+ */
+export function groupIndian(digits: string): string {
+  const d = digits.replace(/^0+(?=\d)/, '');
+  if (d.length <= 3) return d;
+  return `${d.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${d.slice(-3)}`;
+}
+
 /** Indian digit grouping while typing: "1000000" -> "10,00,000"; keeps up to 2 decimals. */
 export function formatTyped(raw: string): string {
   const t = raw.replace(/[^\d.]/g, '');
   const [int, ...rest] = t.split('.');
-  const intFmt = int ? Number(int).toLocaleString('en-IN') : '';
+  const intFmt = groupIndian(int ?? '');
   return rest.length ? `${intFmt || '0'}.${rest.join('').slice(0, 2)}` : intFmt;
 }
 

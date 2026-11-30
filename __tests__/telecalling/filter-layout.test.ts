@@ -1,5 +1,5 @@
 import { filterContacts } from '@/features/telecalling/filter';
-import { ROW_HEIGHT, visibleRange } from '@/features/telecalling/layout';
+import { ROW_HEIGHT, visibleRange, visibleRangeExpanded } from '@/features/telecalling/layout';
 import { createInitialState } from '@/features/telecalling/callState';
 import type { LeadContact } from '@/features/telecalling/types';
 
@@ -81,5 +81,26 @@ describe('visibleRange (list windowing)', () => {
   it('renders a small, bounded number of rows even for a huge list', () => {
     const { start, end } = visibleRange(H * 40000, 480, H, 100000, 6);
     expect(end - start).toBeLessThan(30);
+  });
+});
+
+describe('visibleRangeExpanded (one lead open with its details)', () => {
+  const H = ROW_HEIGHT;
+  it('is the plain window when nothing is open', () => {
+    expect(visibleRangeExpanded(0, 480, H, 100, 6, -1, 0)).toEqual(visibleRange(0, 480, H, 100, 6));
+  });
+  it('keeps the open row in range even when it is scrolled far away', () => {
+    const r = visibleRangeExpanded(H * 50, 480, H, 100, 2, 3, 300);
+    expect(r.start).toBeLessThanOrEqual(3);
+    expect(r.end).toBeGreaterThan(50);
+  });
+  it('places the rows after the open one below its details', () => {
+    // Scrolled to just under the open row and its 300 px of details: the next row is first.
+    const r = visibleRangeExpanded(H * 4 + 300, 480, H, 100, 0, 3, 300);
+    expect(r.start).toBeLessThanOrEqual(3);
+    expect(r.end).toBeGreaterThanOrEqual(4);
+  });
+  it('shows the whole list when it is short', () => {
+    expect(visibleRangeExpanded(0, 2000, H, 5, 6, 2, 300)).toEqual({ start: 0, end: 5 });
   });
 });

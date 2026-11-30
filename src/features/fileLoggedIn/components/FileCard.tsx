@@ -1,18 +1,19 @@
-import { FolderOpen, Pencil } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { Pencil } from 'lucide-react-native';
+import { createElement, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 
 import type { FileRecord } from '@/api/files';
-import { Badge, Card, Text } from '@/design/components';
+import { Card, Text } from '@/design/components';
+import type { BadgeVariant } from '@/design/components/Badge';
 import { theme } from '@/design/theme';
-import { formatDate } from '@/lib/format';
 
 import { displayFileId, productCode } from '../formState';
 import type { LoginTab } from '../journey';
 import type { NoteData } from '../notepad';
 import { palette } from '../palette';
 import { SIZE } from '../layout';
-import { fileStatusVariant } from '../tabs';
+import { productIcon } from '../productIcon';
+import { stageLabel, stageVariant } from '../tabs';
 
 import { JourneyTracker } from './JourneyTracker';
 
@@ -74,29 +75,52 @@ export function FileCard({
         onPress={onToggle}
         style={styles.top}
       >
-        <View style={styles.tile} accessibilityElementsHidden importantForAccessibility="no">
-          <FolderOpen size={22} color={theme.colors.textSecondary} />
-          <Text style={styles.tileText}>{productCode(f)}</Text>
-        </View>
-
-        <View style={styles.main}>
-          <View style={styles.sideRow}>
-            <Text style={[styles.company, styles.flex]} numberOfLines={2}>
-              {f.company_name}
-            </Text>
-            {f.status ? <Badge dot label={f.status} variant={fileStatusVariant(f.status)} /> : null}
-          </View>
-          <Text style={styles.secondary} numberOfLines={1}>
-            Firm: {f.firm_name || 'Mavin Credits'}
+        <View style={styles.head}>
+          <Text
+            style={[styles.company, styles.flex]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+          >
+            {f.company_name}
           </Text>
-          <View style={styles.sideRow}>
-            <Text style={[styles.secondary, styles.flex]} numberOfLines={1}>
-              {f.bank_name}
+          {f.status ? (
+            <View style={[styles.pill, { backgroundColor: PILL_BG[stageVariant(f.status)] }]}>
+              <View style={styles.pillDot} />
+              <Text style={styles.pillText} numberOfLines={1}>
+                {stageLabel(f.status)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.summary}>
+          <View style={styles.tile} accessibilityElementsHidden importantForAccessibility="no">
+            {createElement(productIcon(f), { size: 20, color: '#444444' })}
+            <Text style={styles.tileText}>{productCode(f)}</Text>
+          </View>
+          <View style={[styles.main, expanded && styles.mainOpen]}>
+            <Text style={styles.detail} numberOfLines={1}>
+              Client rep: {f.client_name}
             </Text>
-            {f.source ? <Text style={styles.secondary}>Source: {f.source}</Text> : null}
+            <View style={styles.sideRow}>
+              <Text style={[styles.detail, styles.flex]} numberOfLines={1}>
+                GSTN: {f.gst_no || 'Unregistered'}
+              </Text>
+              {f.source && !expanded ? (
+                <Text style={styles.detail} numberOfLines={1}>
+                  Source: {f.source}
+                </Text>
+              ) : null}
+            </View>
           </View>
         </View>
       </Pressable>
+
+      {expanded ? (
+        <View style={styles.editPos}>
+          <EditButton id={id} editing={editing} onPress={onEdit} />
+        </View>
+      ) : null}
 
       {expanded ? (
         <View style={styles.body}>
@@ -105,44 +129,43 @@ export function FileCard({
               <View style={styles.editingTag}>
                 <Text style={styles.editingText}>Editing</Text>
               </View>
-              <EditButton id={id} editing={editing} onPress={onEdit} />
             </View>
           ) : (
-            <View style={styles.detailsRow}>
-              <View style={styles.details}>
-                <View style={styles.line}>
-                  <Text style={styles.meta}>{f.product_name}</Text>
-                  <Text style={styles.meta}>{formatDate(f.login_date)}</Text>
-                  <Text style={styles.id}>{id}</Text>
-                </View>
-                <View style={styles.line}>
-                  <Text style={styles.meta}>Client: {f.client_name}</Text>
-                  <Text style={styles.meta}>GSTN: {f.gst_no || 'Unregistered'}</Text>
-                  {f.sales_member_name ? (
-                    <Text style={styles.meta}>{f.sales_member_name}</Text>
-                  ) : null}
-                </View>
-                {f.code || f.bank_manager_name ? (
-                  <View style={styles.line}>
-                    {f.code ? <Text style={styles.meta}>Code: {f.code}</Text> : null}
-                    {f.bank_manager_name ? (
-                      <Text style={styles.meta}>{f.bank_manager_name}</Text>
-                    ) : null}
-                  </View>
+            <View style={styles.parties}>
+              <View style={styles.party}>
+                <Text style={styles.partyName} numberOfLines={1}>
+                  {f.firm_name || 'Mavin Credits'}
+                </Text>
+                {f.sales_member_name ? (
+                  <Text style={styles.partyRep} numberOfLines={1}>
+                    Our rep: {f.sales_member_name}
+                  </Text>
                 ) : null}
               </View>
-              <EditButton id={id} editing={editing} onPress={onEdit} />
+              <View style={styles.party}>
+                <Text style={styles.partyName} numberOfLines={1}>
+                  {f.bank_name}
+                </Text>
+                {f.bank_manager_name ? (
+                  <Text style={styles.partyRep} numberOfLines={1}>
+                    Bank rep: {f.bank_manager_name}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           )}
 
           {editing && form ? form : null}
 
-          <JourneyTracker
-            note={noteData}
-            open={openNote}
-            onStage={onStage}
-            onDisbursement={onDisbursement}
-          />
+          {/* Its own raised white section, as in the reference. */}
+          <View style={styles.journeyCard}>
+            <JourneyTracker
+              note={noteData}
+              open={openNote}
+              onStage={onStage}
+              onDisbursement={onDisbursement}
+            />
+          </View>
 
           {openNote ? note : null}
         </View>
@@ -175,44 +198,88 @@ function EditButton({
   );
 }
 
+/** Status pill fills: amber for Login, blue for Sanction, green for Disbursement. */
+const PILL_BG: Record<BadgeVariant, string> = {
+  warning: '#fbe075',
+  info: '#cfe2f7',
+  success: '#cdeed8',
+  danger: '#f8cfd1',
+  neutral: '#e5e7eb',
+};
+
 const styles = StyleSheet.create({
-  card: { gap: SIZE.gap, padding: SIZE.pad },
-  top: { flexDirection: 'row', gap: theme.space[3], alignItems: 'center' },
-  tile: {
-    width: 76,
+  card: {
+    paddingHorizontal: SIZE.pad,
+    paddingVertical: 16,
+    gap: SIZE.gap,
+    borderRadius: 12,
+    borderWidth: 0,
+    marginBottom: 5,
+  },
+  top: { gap: 5 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: theme.space[2] },
+  company: {
+    fontSize: 16,
+    fontWeight: theme.fontWeight.semibold,
+    color: '#000000',
+  },
+  pill: {
     flexDirection: 'row',
-    height: 64,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.surfaceMuted,
+    alignItems: 'center',
+    gap: 6,
+    height: 22,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  pillDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#000000' },
+  pillText: { fontSize: 12, color: '#000000' },
+  summary: { flexDirection: 'row', gap: 9, alignItems: 'flex-end' },
+  tile: {
+    width: 62,
+    height: 48,
+    flexDirection: 'row',
+    borderRadius: 8,
+    backgroundColor: '#d9d9d9',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
   },
-  tileText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textPrimary,
-  },
-  main: { flex: 1, minWidth: 0, gap: 2 },
-  company: {
-    fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.bold,
-    color: theme.colors.textPrimary,
-  },
+  tileText: { fontSize: 14, color: '#000000' },
+  main: { flex: 1, minWidth: 0, gap: 0 },
   sideRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space[2] },
   flex: { flex: 1 },
-  secondary: { fontSize: SIZE.text, color: theme.colors.textSecondary },
+  // Client rep, GSTN and Source share one size.
+  detail: { fontSize: 9.6, lineHeight: 14, color: '#6b7280' },
   body: {
     gap: SIZE.gap,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
     paddingTop: SIZE.gap,
   },
-  detailsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.space[2] },
-  details: { flex: 1, gap: 4 },
-  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: theme.space[3], rowGap: 2 },
-  meta: { fontSize: SIZE.textSmall, color: theme.colors.textTertiary },
-  id: { fontSize: SIZE.textSmall, fontWeight: '600', color: theme.colors.actionPrimary },
+  mainOpen: { marginRight: 44 },
+  // The pencil sits at the right of the product row, level with the tile.
+  editPos: { position: 'absolute', right: SIZE.pad, top: 16 + 22 + 5 + 9 },
+  journeyCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 14,
+    marginTop: 4,
+    marginBottom: 4,
+    // The diagram sits in the middle of the section.
+    alignItems: 'center',
+    // Spread evenly on every side (no offset); a plain elevation would fall only below.
+    boxShadow: '0 0 12px rgba(0, 0, 0, 0.16)',
+  },
+  parties: { flexDirection: 'row', gap: theme.space[3] },
+  party: { flex: 1, minWidth: 0, gap: 0 },
+  partyName: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: theme.fontWeight.semibold,
+    color: '#000000',
+  },
+  partyRep: { fontSize: 12, lineHeight: 16, color: '#6b7280' },
   edit: {
     width: 28,
     height: 28,
