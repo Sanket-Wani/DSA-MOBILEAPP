@@ -1,4 +1,4 @@
-import { Download, Search, UploadCloud, X } from 'lucide-react-native';
+import { ChevronRight, Mic, Search } from 'lucide-react-native';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Text } from '@/design/components';
@@ -28,9 +28,6 @@ export interface CallingQueueProps {
   onSearch: (value: string) => void;
   filterTab: FilterTab;
   onFilterTab: (tab: FilterTab) => void;
-  uploadedFileName: string | null;
-  uploadError: string | null;
-  uploadSuccess: string | null;
   /** Why the last Call press did not start a call (permission, default app, SIM). */
   callNotice: string | null;
   selectedId: string | null;
@@ -38,12 +35,11 @@ export interface CallingQueueProps {
   /** Whether the queue and logs are in step with the server. */
   syncStatus: SyncStatus;
   activeContactId: string | null;
-  onUpload: () => void;
-  onSample: () => void;
-  onReset: () => void;
   onSelect: (id: string) => void;
   onCall: (id: string) => void;
   onEnd: () => void;
+  /** Opens the saved call recordings. Given only where the recorder exists, so nothing shows elsewhere. */
+  onRecordings?: () => void;
 }
 
 /**
@@ -51,18 +47,7 @@ export interface CallingQueueProps {
  * upload banners, then the lead cards.
  */
 export function CallingQueue(props: CallingQueueProps) {
-  const {
-    contacts,
-    totalCount,
-    searchQuery,
-    onSearch,
-    filterTab,
-    onFilterTab,
-    uploadedFileName,
-    uploadError,
-    uploadSuccess,
-    callNotice,
-  } = props;
+  const { contacts, totalCount, searchQuery, onSearch, filterTab, onFilterTab, callNotice } = props;
 
   return (
     <View style={styles.root}>
@@ -76,24 +61,6 @@ export function CallingQueue(props: CallingQueueProps) {
               label={String(contacts.length)}
               accessibilityLabel={`${contacts.length} leads`}
             />
-          </View>
-          {/* Upload on the left, Template on the right, each with its icon and its word. */}
-          <View style={styles.actions}>
-            {uploadedFileName ? (
-              <IconButton
-                label={`Reset uploaded leads (${uploadedFileName})`}
-                icon={X}
-                color={palette.red600}
-                onPress={props.onReset}
-              />
-            ) : null}
-            <IconButton
-              label="Upload Leads"
-              text="Upload"
-              icon={UploadCloud}
-              onPress={props.onUpload}
-            />
-            <IconButton label="Sample" text="Template" icon={Download} onPress={props.onSample} />
           </View>
         </View>
 
@@ -140,28 +107,41 @@ export function CallingQueue(props: CallingQueueProps) {
             );
           })}
         </View>
+
+        {props.onRecordings ? (
+          <Pressable
+            onPress={props.onRecordings}
+            accessibilityRole="button"
+            accessibilityLabel="Call recordings"
+            style={({ pressed }) => [
+              styles.recordings,
+              pressed && { backgroundColor: colors.actionSecondaryHover },
+            ]}
+          >
+            <Mic size={16} color={colors.textPrimary} />
+            <Text style={styles.recordingsText}>Call recordings</Text>
+            <ChevronRight size={16} color={colors.textTertiary} />
+          </Pressable>
+        ) : null}
       </View>
 
-      {props.syncStatus !== 'off' ? (
+      {/* Only a problem is shown: while the queue is in step with the server there is nothing to say. */}
+      {props.syncStatus === 'connecting' || props.syncStatus === 'offline' ? (
         <Text
           style={[styles.sync, props.syncStatus === 'offline' && styles.syncOffline]}
           accessibilityLiveRegion="polite"
         >
-          {props.syncStatus === 'live'
-            ? '● Live: in step with the server'
-            : props.syncStatus === 'connecting'
-              ? '○ Connecting to the server…'
-              : '○ Offline: changes will be sent when the server is back'}
+          {props.syncStatus === 'connecting'
+            ? '○ Connecting to the server…'
+            : '○ Offline: changes will be sent when the server is back'}
         </Text>
       ) : null}
 
       {callNotice ? <Banner tone="error" message={callNotice} /> : null}
-      {uploadError ? <Banner tone="error" message={uploadError} /> : null}
-      {uploadSuccess ? <Banner tone="success" message={uploadSuccess} /> : null}
 
       <QueueTable
-        // A new search, tab or uploaded file starts the list at the top.
-        key={`${filterTab} ${searchQuery} ${uploadedFileName ?? ''}`}
+        // A new search or tab starts the list at the top.
+        key={`${filterTab} ${searchQuery}`}
         contacts={contacts}
         queueIsEmpty={totalCount === 0}
         selectedId={props.selectedId}
@@ -175,68 +155,12 @@ export function CallingQueue(props: CallingQueueProps) {
   );
 }
 
-/** Compact square icon button; the label is for screen readers (the icon is self-explanatory). */
-function IconButton({
-  label,
-  text,
-  icon: Icon,
-  onPress,
-  color = colors.textPrimary,
-}: {
-  label: string;
-  /** A word beside the icon (the button is then as wide as its content). */
-  text?: string;
-  icon: typeof Search;
-  onPress: () => void;
-  color?: string;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      // The side-by-side buttons are 8px apart, so their extra touch areas stop at 4px each.
-      hitSlop={text !== undefined ? { top: 10, bottom: 10, left: 4, right: 4 } : hitSlopFor(36, 36)}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [
-        styles.iconButton,
-        text !== undefined && styles.labelledButton,
-        pressed && { backgroundColor: colors.actionSecondaryHover },
-      ]}
-    >
-      <Icon size={text !== undefined ? 14 : 18} color={color} />
-      {text !== undefined ? <Text style={styles.buttonLabel}>{text}</Text> : null}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   root: { gap: 12 },
   controls: { padding: 12, gap: 10 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   title: { color: palette.slate900, fontSize: 17, lineHeight: 22, fontWeight: '700' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.actionSecondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-  },
-  // 40% bigger than the half-size version (56 x 18, icon 10, text 7), icon and word left-aligned.
-  labelledButton: {
-    width: 78,
-    height: 25,
-    borderRadius: 8,
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-    gap: 4,
-    paddingHorizontal: 7,
-  },
-  buttonLabel: { color: palette.slate900, fontSize: 10, lineHeight: 14, fontWeight: '600' },
   sync: { color: palette.green700, fontSize: 11, lineHeight: 15, fontWeight: '600' },
   syncOffline: { color: palette.amber500 },
   search: { height: 40, justifyContent: 'center' },
@@ -266,6 +190,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 9,
   },
+  recordings: {
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    backgroundColor: palette.slate50,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+  },
+  recordingsText: { flex: 1, color: palette.slate900, fontSize: 14, fontWeight: '600' },
   segmentItemSelected: { backgroundColor: colors.surface },
   segmentText: { fontSize: 13, lineHeight: 18 },
 });

@@ -1,0 +1,13 @@
+# Identifiers both sides must agree on, one per line: name<TAB>value. The app side is
+# android/.../RecorderConstants.kt; the recorder side will be shellserver/src/.../Constants.java (S2).
+# Each side's test reads THIS file. The package name is never listed: it comes from context.packageName.
+port	28483
+protocol_version	2
+daemon_label	dsa-rec-daemon
+client_label	dsa-rec-client
+rec_prefix	dsa_rec_
+jar_name	dsa-rec-capture.jar
+nonce_bytes	16
+mac_bytes	32
+mode_off	0
+mode_automatic	1

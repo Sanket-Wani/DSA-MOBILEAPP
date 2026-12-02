@@ -109,11 +109,15 @@ export function useTelecallingSync(
       const removedLogIds: string[] = [];
       for (const w of changes.logs) {
         if (w.deleted) {
+          k.recordings.delete(w.id);
           if (k.logs.delete(w.id)) removedLogIds.push(w.id);
           continue;
         }
-        if (k.logs.has(w.id)) continue;
+        // Already as it is here, unless the server has since tied a recording to it (that is a change).
+        if (k.logs.has(w.id) && (k.recordings.get(w.id) ?? null) === (w.recording?.id ?? null))
+          continue;
         k.logs.add(w.id);
+        if (w.recording) k.recordings.set(w.id, w.recording.id);
         logs.push({ leadId: w.lead_id, log: logFromWire(w) });
       }
       if (leads.length || logs.length || removedLeadIds.length || removedLogIds.length) {
@@ -138,6 +142,7 @@ export function useTelecallingSync(
             const callLogs: Record<string, CallLog[]> = {};
             for (const w of snap.logs) {
               k.logs.add(w.id);
+              if (w.recording) k.recordings.set(w.id, w.recording.id);
               (callLogs[w.lead_id] ??= []).push(logFromWire(w));
             }
             for (const w of snap.leads) k.leads.set(w.id, leadKey(w));

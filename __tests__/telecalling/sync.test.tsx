@@ -36,6 +36,23 @@ const log = (id: string, over: Partial<CallLog> = {}): CallLog => ({
 });
 
 describe('conversion', () => {
+  it("carries the server's recording id onto a call log, and none when there is none", () => {
+    const wire = {
+      id: 'g',
+      lead_id: 'a',
+      called_at: '2026-12-02T06:35:00.000Z',
+      duration: 5,
+      disposition: '',
+      notes: '',
+      deleted: false,
+    };
+    expect(
+      logFromWire({ ...wire, recording: { id: 'r1', duration_sec: 5, size_bytes: 9 } }).recordingId,
+    ).toBe('r1');
+    expect(logFromWire({ ...wire, recording: null })).not.toHaveProperty('recordingId');
+    expect(logFromWire(wire)).not.toHaveProperty('recordingId');
+  });
+
   it('turns a lead into the server record and back', () => {
     const done = lead('a', {
       status: 'completed',
@@ -184,14 +201,15 @@ describe('Telecalling in step with the server', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('starts an empty server from this phone: its queue is sent', async () => {
+  it('leaves an empty server empty: the phone makes up no leads and sends none', async () => {
     const server = fakeServer({ rev: 0, leads: [], logs: [] });
     await renderWith(server.api);
     await flush();
-    expect(server.pushes).toHaveLength(1);
-    // Demo queue under test (the app itself starts with its own contacts).
-    expect(server.pushes[0]!.leads!.map((l) => l.name)).toContain('Rahul Sharma');
-    expect(screen.getByText('● Live: in step with the server')).toBeOnTheScreen();
+    expect(server.pushes).toHaveLength(0);
+    expect(screen.queryByText('Rahul Sharma')).toBeNull(); // no demo data when the server is the source
+    expect(screen.getByText('No leads yet')).toBeOnTheScreen();
+    // Nothing is shown while in step: only a problem (connecting, offline) is.
+    expect(screen.queryByText(/Live: in step with the server/)).toBeNull();
   });
 
   it('shows the server queue and its logs instead of its own when the server has them', async () => {
@@ -272,7 +290,7 @@ describe('Telecalling in step with the server', () => {
     await advance(500);
     expect(server.pushes).toHaveLength(1);
     expect(server.pushes[0]!.leads).toEqual([
-      expect.objectContaining({ name: 'Dialled number', phone: '987' }),
+      expect.objectContaining({ name: '987', phone: '987' }),
     ]);
 
     await advance(2000);
@@ -282,7 +300,7 @@ describe('Telecalling in step with the server', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'End Call' }));
   });
 
-  it('says so when the server cannot be reached, and keeps working', async () => {
+  it('says so when the server cannot be reached, and shows no made-up leads', async () => {
     // Real timers here: the retry waits are real, and the screen is closed (stopping them) when the test ends.
     jest.useRealTimers();
     let tries = 0;
@@ -302,7 +320,8 @@ describe('Telecalling in step with the server', () => {
     expect(
       screen.getByText('○ Offline: changes will be sent when the server is back'),
     ).toBeOnTheScreen();
-    // The queue is still there.
-    expect(screen.getByText('Rahul Sharma')).toBeOnTheScreen();
+    // Nothing is invented while it cannot be reached.
+    expect(screen.queryByText('Rahul Sharma')).toBeNull();
+    expect(screen.getByText('No leads yet')).toBeOnTheScreen();
   });
 });

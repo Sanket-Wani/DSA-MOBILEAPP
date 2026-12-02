@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the app's recordings folder can be handed to a player or the share sheet. -->
+<paths>
+  <files-path name="recordings" path="recordings/" />
+  <!-- A recording fetched from the server to be played (cleared with the cache). -->
+  <cache-path name="played" path="dsa-audio/" />
+</paths>

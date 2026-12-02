@@ -16,9 +16,15 @@ export type Known = {
   leads: Map<string, string>;
   /** Ids of the logs the server holds. */
   logs: Set<string>;
+  /** The recording the server has tied to a log (log id -> recording id); a log with none is absent. */
+  recordings: Map<string, string>;
 };
 
-export const emptyKnown = (): Known => ({ leads: new Map(), logs: new Set() });
+export const emptyKnown = (): Known => ({
+  leads: new Map(),
+  logs: new Set(),
+  recordings: new Map(),
+});
 
 /** A lead as the server stores it. A call in progress is sent as it was (never as "in call"). */
 export function leadToWire(c: LeadContact): Omit<LeadWire, 'deleted'> {
@@ -74,6 +80,7 @@ export function logFromWire(w: LogWire): CallLog {
     duration: w.duration,
     disposition: w.disposition,
     notes: w.notes,
+    ...(w.recording ? { recordingId: w.recording.id } : {}),
   };
 }
 
@@ -125,5 +132,8 @@ export function markPushed(known: Known, batch: PushBatch): void {
   for (const w of batch.leads ?? []) known.leads.set(w.id, leadKey(w));
   for (const w of batch.logs ?? []) known.logs.add(w.id);
   for (const id of batch.deleteLeadIds ?? []) known.leads.delete(id);
-  for (const id of batch.deleteLogIds ?? []) known.logs.delete(id);
+  for (const id of batch.deleteLogIds ?? []) {
+    known.logs.delete(id);
+    known.recordings.delete(id);
+  }
 }

@@ -14,9 +14,6 @@ export interface TelecallingState {
   callLogs: Record<string, CallLog[]>;
   selectedId: string | null;
   activeCall: ActiveCallState | null;
-  uploadedFileName: string | null;
-  uploadError: string | null;
-  uploadSuccess: string | null;
 }
 
 export type ToggleKey = 'isSpeaker' | 'isMuted' | 'isRecording' | 'showKeypad';
@@ -39,9 +36,6 @@ export type TelecallingAction =
   | { type: 'endCall'; at: Date }
   | { type: 'select'; contactId: string }
   | { type: 'addDialled'; contact: LeadContact }
-  | { type: 'loadLeads'; contacts: LeadContact[]; fileName: string }
-  | { type: 'uploadFailed'; message: string }
-  | { type: 'resetLeads' }
   /** The server's queue and logs, replacing what the phone has (the first load). */
   | { type: 'syncReplace'; contacts: LeadContact[]; callLogs: Record<string, CallLog[]> }
   /** Changes made on another device: leads and logs to add or update, and ids removed. */
@@ -59,19 +53,19 @@ const sortsOf = (contacts: readonly LeadContact[]) => contacts.map((c) => c.sort
 const topSort = (contacts: readonly LeadContact[]) =>
   contacts.length ? Math.min(...sortsOf(contacts)) - 1 : 1;
 /** One below the end of the queue. */
-const bottomSort = (contacts: readonly LeadContact[]) =>
-  contacts.length ? Math.max(...sortsOf(contacts)) + 1 : 1;
 const newestFirst = (a: CallLog, b: CallLog) => (b.at ?? '').localeCompare(a.at ?? '');
 
-export function createInitialState(): TelecallingState {
+/**
+ * The state a screen starts in. While the queue is kept in step with the server (the app), it starts EMPTY and
+ * the server's leads and logs are loaded into it: nothing is made up on the phone. Only without a server (a
+ * test, or a build with no sync) is it filled with the demo leads in `seed.ts`.
+ */
+export function createInitialState(seeded = true): TelecallingState {
   return {
-    contacts: INITIAL_LEADS.map((c) => ({ ...c })),
-    callLogs: seedCallLogs(),
+    contacts: seeded ? INITIAL_LEADS.map((c) => ({ ...c })) : [],
+    callLogs: seeded ? seedCallLogs() : {},
     selectedId: null,
     activeCall: null,
-    uploadedFileName: null,
-    uploadError: null,
-    uploadSuccess: null,
   };
 }
 
@@ -263,23 +257,6 @@ export function telecallingReducer(
         selectedId: action.contact.id,
       };
 
-    case 'loadLeads':
-      // Uploaded leads are ADDED to the queue: the existing contacts, their call logs, the
-      // selection and any call in progress are kept (owner decision 2026-11-27; the web replaces).
-      return {
-        ...state,
-        contacts: [
-          ...state.contacts,
-          ...action.contacts.map((c, i) => ({ ...c, sort: bottomSort(state.contacts) + i })),
-        ],
-        uploadedFileName: action.fileName,
-        uploadError: null,
-        uploadSuccess: `Successfully loaded ${action.contacts.length} contacts from "${action.fileName}"!`,
-      };
-
-    case 'uploadFailed':
-      return { ...state, uploadError: action.message, uploadSuccess: null };
-
     case 'syncReplace': {
       // The call in progress is this phone's own: keep its lead and its status.
       const activeId = state.activeCall?.contactId;
@@ -331,8 +308,5 @@ export function telecallingReducer(
         selectedId: contacts.some((c) => c.id === state.selectedId) ? state.selectedId : null,
       };
     }
-
-    case 'resetLeads':
-      return { ...createInitialState() };
   }
 }

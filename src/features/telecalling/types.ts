@@ -29,6 +29,8 @@ export interface CallLog {
   duration: number;
   disposition: string;
   notes: string;
+  /** The call's audio on the server, once the phone has uploaded it. Never carries a number. */
+  recordingId?: string;
 }
 
 export type CallStatus = 'dialing' | 'connected' | 'ended';

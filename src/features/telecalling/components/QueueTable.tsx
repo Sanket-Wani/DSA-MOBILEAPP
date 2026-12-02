@@ -32,7 +32,7 @@ export interface QueueTableProps {
 
 /**
  * The queue as a stack of lead cards. It scrolls up to QUEUE_MAX_HEIGHT and renders only the
- * cards near the viewport, so a large uploaded file stays fast.
+ * cards near the viewport, so a long queue stays fast.
  */
 export function QueueTable({
   contacts,
@@ -85,11 +85,11 @@ export function QueueTable({
       {contacts.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>
-            {queueIsEmpty ? 'No contacts uploaded yet' : 'No contacts match your search'}
+            {queueIsEmpty ? 'No leads yet' : 'No contacts match your search'}
           </Text>
           <Text style={styles.emptyText}>
             {queueIsEmpty
-              ? 'Upload an Excel or CSV file in the section above to automatically populate contacts.'
+              ? 'Leads uploaded in the DSA web app appear here automatically.'
               : 'Try adjusting your search query or switching tabs.'}
           </Text>
         </View>

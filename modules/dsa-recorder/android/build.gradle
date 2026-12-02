@@ -1,0 +1,71 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.dsarecorder'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.dsarecorder"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+// The recorder that runs on the phone (shellserver/, plain Java compiled with the JDK Gradle runs on and
+// dexed with the SDK's d8) is built into an asset the app stages and starts over ADB. PROVENANCE.md records
+// each build's SHA-256. Needs bash (Git Bash on Windows) and SDK platform 36 + build-tools 36.0.0.
+// Windows: Git Bash, not WSL's bash.exe (which is first on the PATH there and has no Android SDK).
+def bashExe = ['C:/Program Files/Git/bin/bash.exe', 'D:/Program Files/Git/bin/bash.exe'].find { file(it).exists() } ?: 'bash'
+def daemonJar = layout.buildDirectory.file('generated/dsa-rec/assets/dsa-rec-capture.jar')
+def buildDaemonJar = tasks.register('buildDaemonJar', Exec) {
+  inputs.dir('../shellserver/src')
+  inputs.file('../shellserver/build.sh')
+  outputs.file(daemonJar)
+  workingDir file('../shellserver')
+  environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
+  environment 'JAVA_HOME', System.getProperty('java.home')
+  commandLine bashExe, 'build.sh', daemonJar.get().asFile.absolutePath
+}
+android {
+  // JVM unit tests (src/test): Android types return defaults, Robolectric where a test needs a Context or a file system.
+  testOptions {
+    unitTests {
+      returnDefaultValues = true
+      includeAndroidResources = true
+      all {
+        // Robolectric on a JDK newer than 17 (as upstream: --add-opens for its sandbox).
+        jvmArgs '--add-opens=java.base/jdk.internal.access=ALL-UNNAMED'
+        // Robolectric needs Java 21+ for Android 16 (SDK 36): run the tests on the JDK Gradle itself runs on.
+        executable = System.getProperty('java.home') + (System.getProperty('os.name').toLowerCase().contains('win') ? '/bin/java.exe' : '/bin/java')
+      }
+    }
+  }
+  sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/dsa-rec/assets').get().asFile)
+}
+tasks.named('preBuild') { dependsOn buildDaemonJar }
+
+// libadb-android is published through JitPack only. A library module may declare it; if the app's
+// settings ever forbid project repositories, move this line to the generated root build (S1 check).
+repositories {
+  maven { url 'https://jitpack.io' }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+
+  // Approved at Gate A (2026-11-30), from R1. Versions equal the upstream project's at commit 46acb30;
+  // see PROVENANCE.md. libadb-android: taken under Apache-2.0 (dual GPL-3.0/Apache-2.0).
+  implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
+  implementation 'org.bouncycastle:bcprov-jdk15to18:1.87'
+  implementation 'org.bouncycastle:bcpkix-jdk15to18:1.87'
+  // Bundled on purpose: the platform's Conscrypt is behind the hidden-API blocklist and pairing needs
+  // RFC 5705 exported keying material (see NOTICE.md).
+  implementation 'org.conscrypt:conscrypt-android:2.9.0'
+
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.18'
+  testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+}

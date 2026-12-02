@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { UploadPart } from '@/lib/upload';
+
 import { getApiClient, type ApiClient } from './client';
 
 /**
@@ -33,6 +35,10 @@ export const LogWireSchema = z.object({
   duration: z.number().default(0),
   disposition: z.string().default(''),
   notes: z.string().default(''),
+  /** The audio of this call on the server, once the phone has uploaded it. */
+  recording: z
+    .object({ id: z.string(), duration_sec: z.number().nullable(), size_bytes: z.number() })
+    .nullish(),
   deleted: z.boolean().default(false),
 });
 export type LogWire = z.infer<typeof LogWireSchema>;
@@ -82,4 +88,56 @@ export async function pushTelecalling(
 ): Promise<number> {
   const response = await client.http.post('/api/telecalling/sync', batch);
   return z.object({ rev: z.number() }).parse(response.data).rev;
+}
+
+/** What the server needs to know about one recording; no phone number, ever. */
+export type RecordingUpload = {
+  /** The lead the call was placed for (it must already be on the server). */
+  leadId: string;
+  /** The phone's saved file name: the server stores one recording per key, so a retry is safe. */
+  clientKey: string;
+  startedAtMs: number;
+  /** Whole seconds; left out when not known (never sent as 0). */
+  durationSec: number | null;
+};
+
+const RECORDING_UPLOAD_TIMEOUT_MS = 120_000;
+
+/**
+ * POST /api/telecalling/recordings (multipart). 201 for a new recording, 200 for one already held; both are
+ * success. The server ties the audio to the lead's call log by lead and time.
+ */
+export async function uploadRecording(
+  file: UploadPart,
+  info: RecordingUpload,
+  client: ApiClient = getApiClient(),
+): Promise<void> {
+  const form = new FormData();
+  form.append('file', file as unknown as Blob);
+  form.append('lead_id', info.leadId);
+  form.append('client_key', info.clientKey);
+  form.append('started_at', String(info.startedAtMs));
+  if (info.durationSec !== null) form.append('duration_sec', String(info.durationSec));
+  await client.http.post('/api/telecalling/recordings', form, {
+    timeout: RECORDING_UPLOAD_TIMEOUT_MS,
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+}
+
+const RecordingPolicySchema = z.object({
+  retention_months: z.number(),
+  /** The cutoff the SERVER computed: a recording whose call started before it is expired. */
+  delete_before: z.string(),
+});
+export type RecordingPolicy = { retentionMonths: number; deleteBeforeMs: number };
+
+/** How long recordings are kept, as the server says (GET /api/telecalling/recordings/policy). */
+export async function fetchRecordingPolicy(
+  client: ApiClient = getApiClient(),
+): Promise<RecordingPolicy> {
+  const response = await client.http.get('/api/telecalling/recordings/policy');
+  const body = RecordingPolicySchema.parse(response.data);
+  const deleteBeforeMs = Date.parse(body.delete_before);
+  if (!Number.isFinite(deleteBeforeMs)) throw new Error('The server sent no valid cutoff date.');
+  return { retentionMonths: body.retention_months, deleteBeforeMs };
 }

@@ -220,10 +220,10 @@ describe('Settings > Modules', () => {
   });
 
   it('drops the Telecalling screen state when it is switched off, so it starts fresh when back on', async () => {
-    const failed = 'Failed to parse file. The file may be damaged or in an unsupported format.';
     await renderRouter('./src/app', { initialUrl: '/telecalling' });
-    await fireEvent.press(screen.getByRole('button', { name: 'Upload Leads' }));
-    expect(await screen.findByText(failed)).toBeTruthy();
+    // Something typed on the screen (it lives in the screen's own state).
+    await fireEvent.changeText(screen.getByPlaceholderText('Search name/phone...'), 'zzzz');
+    expect(await screen.findByText('No contacts match your search')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: /^More/ }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Settings' }));
@@ -237,7 +237,7 @@ describe('Settings > Modules', () => {
     await fireEvent.press(screen.getByRole('button', { name: /^Telecalling/ }));
     await expect(screen).toHavePathname('/telecalling');
     expect(await screen.findByText('Calling Queue')).toBeTruthy();
-    expect(screen.queryByText(failed)).toBeNull();
+    expect(screen.queryByText('No contacts match your search')).toBeNull();
   });
 
   it('does nothing when the Telecalling question is cancelled', async () => {

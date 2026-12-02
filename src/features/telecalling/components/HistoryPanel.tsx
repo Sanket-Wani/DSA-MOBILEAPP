@@ -1,15 +1,14 @@
-import { Clock, History } from 'lucide-react-native';
+import { History } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 
 import { Text } from '@/design/components';
 import { cardStyle } from '../cardStyle';
-import { MONO } from '../layout';
 import { palette } from '../palette';
-import { formatDuration } from '../time';
 import type { CallLog, LeadContact } from '../types';
 
 import { CountPill } from './CountPill';
 import { LeadAvatar } from './LeadAvatar';
+import { CallLogCard } from './CallLogCard';
 
 export interface HistoryPanelProps {
   contact: LeadContact | null;
@@ -66,21 +65,7 @@ export function HistoryPanel({ contact, logs }: HistoryPanelProps) {
       ) : (
         <View style={styles.logs}>
           {logs.map((log) => (
-            <View key={log.id} style={styles.logCard}>
-              <View style={styles.logTop}>
-                <Text style={styles.logTime}>{log.timestamp}</Text>
-                <View style={styles.logDuration}>
-                  <Clock size={12} color={palette.slate700} />
-                  <Text style={styles.logDurationText}>{formatDuration(log.duration)}</Text>
-                </View>
-              </View>
-              <View style={styles.dispositionWrap}>
-                <View style={styles.disposition}>
-                  <Text style={styles.dispositionText}>{log.disposition}</Text>
-                </View>
-              </View>
-              {log.notes ? <Text style={styles.notes}>{log.notes}</Text> : null}
-            </View>
+            <CallLogCard key={log.id} log={log} />
           ))}
         </View>
       )}
@@ -139,31 +124,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   logs: { gap: 10 },
-  logCard: {
-    borderWidth: 1,
-    borderColor: palette.slate200,
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    backgroundColor: palette.slate50,
-  },
-  logTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  logTime: { flexShrink: 1, color: palette.slate500, fontSize: 12, lineHeight: 16 },
-  logDuration: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  logDurationText: {
-    color: palette.slate700,
-    fontFamily: MONO,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-  },
-  dispositionWrap: { marginTop: 6, flexDirection: 'row' },
-  disposition: {
-    backgroundColor: palette.blueBg,
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  dispositionText: { color: palette.blueText, fontSize: 11, lineHeight: 15, fontWeight: '700' },
-  notes: { marginTop: 8, color: palette.slate700, fontSize: 13, lineHeight: 19 },
 });

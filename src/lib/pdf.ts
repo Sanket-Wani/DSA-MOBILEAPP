@@ -22,6 +22,17 @@ export function sharedTypeOf(name: string | null | undefined): SharedFileType {
 }
 
 /**
+ * Downloads a file from the backend into the cache and returns it. `fileName` may name a folder inside
+ * the cache (`dsa-audio/x.ogg`); the folder is created first (the cache may not exist yet, e.g. in Expo Go).
+ * `path` is the API path, e.g. `/api/invoices/<id>/pdf`.
+ */
+export async function downloadToCache(path: string, fileName: string): Promise<File> {
+  const target = new File(Paths.cache, fileName);
+  new Directory(target.parentDirectory.uri).create({ intermediates: true, idempotent: true });
+  return File.downloadFileAsync(`${getConfig().apiUrl}${path}`, target, { idempotent: true });
+}
+
+/**
  * Downloads a file from the backend into the cache and opens the system share sheet (the approved
  * approach: no in-app renderer). `path` is the API path, e.g. `/api/invoices/<id>/pdf`.
  * The cache folder is created first (it may not exist yet, e.g. in Expo Go).
@@ -36,12 +47,9 @@ export async function downloadAndShareFile(
     if (!(await Sharing.isAvailableAsync())) {
       return { ok: false, message: 'Sharing is not available on this device.' };
     }
-    new Directory(Paths.cache).create({ intermediates: true, idempotent: true });
-    const safeName = `${fileName.replace(/[^a-zA-Z0-9_-]/g, '_')}.${t.ext}`;
-    const file = await File.downloadFileAsync(
-      `${getConfig().apiUrl}${path}`,
-      new File(Paths.cache, safeName),
-      { idempotent: true },
+    const file = await downloadToCache(
+      path,
+      `${fileName.replace(/[^a-zA-Z0-9_-]/g, '_')}.${t.ext}`,
     );
     await Sharing.shareAsync(file.uri, { mimeType: t.mime, UTI: t.uti });
     return { ok: true };

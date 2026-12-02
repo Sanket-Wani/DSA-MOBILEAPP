@@ -1,0 +1,55 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+  <!--
+    Every permission this module adds, with its reason (REQUIREMENTS N-06). Nothing else is added:
+    no READ_CALL_LOG, no READ_CONTACTS, no storage permission, no exported component.
+  -->
+
+  <!-- The app talks to the on-phone recorder over a socket bound to 127.0.0.1 only. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+
+  <!--
+    Not requestable by an app. The app grants it to itself over ADB during setup (`pm grant`) so it
+    can switch the debugging settings it needs. Declaring it is what makes that grant possible.
+  -->
+  <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+  <!--
+    Already declared by modules/dsa-dialer; repeated so this module does not silently depend on it.
+    Setup asks for the pairing code through a notification.
+  -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <!--
+    The pairing service (setup) runs in the foreground for the few seconds it takes to pair and connect,
+    so Android does not stop it while the person types the pairing code into the notification. A
+    "short service" needs no other permission.
+  -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+  <application>
+    <!-- Hands one recording to a player or the share sheet; not exported, access is granted per recording (N-07). -->
+    <provider
+      android:name=".recordings.DsaRecorderFileProvider"
+      android:authorities="${applicationId}.dsarecorder.fileprovider"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/dsa_recorder_paths" />
+    </provider>
+
+    <!-- Not exported: only the app's own notification action starts it (N-07). -->
+    <service
+      android:name=".setup.PairingService"
+      android:exported="false"
+      android:foregroundServiceType="shortService" />
+  </application>
+
+  <!--
+    Removed on purpose (N-06 review item): libadb-android or its dependencies may merge these in.
+    Recordings are written to app-private storage, so neither is needed.
+  -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+</manifest>

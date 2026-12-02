@@ -1,31 +1,12 @@
-import { File } from 'expo-file-system';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-
-import { shareTextFile } from '@/lib/shareFile';
 
 import { createInitialState, telecallingReducer } from './callState';
 import { cleanNumber, dialer as defaultDialer, type Dialer, type DialerSim } from './dialer';
 import { filterContacts } from './filter';
-import {
-  LEADS_PICKER_MIME_TYPES,
-  SAMPLE_FILE_NAME,
-  UPLOAD_MESSAGES,
-  buildSampleCsv,
-  parseLeadsFile,
-} from './leadsFile';
 import { maskPhoneNumber } from './phone';
 import { defaultSyncApi, useTelecallingSync, type TelecallingSyncApi } from './useTelecallingSync';
 import { CONNECT_DELAY_MS, TICK_MS, type FilterTab, type LeadContact } from './types';
 import type { ToggleKey } from './callState';
-
-/**
- * The name shown in the success message. Android document providers often give an internal id
- * (e.g. `acc=3;doc=encoded=...`) instead of the file name, which is useless to read.
- */
-export const shownFileName = (name: string): string =>
-  /\.(csv|xlsx)$/i.test(name) && !/[;=]/.test(name) ? name : 'the selected file';
-
-export const SAMPLE_SHARE_ERROR = 'Could not share the sample file on this device.';
 
 /** Messages for a call that could not start. Plain text: no number, no raw native error. */
 export const CALL_NOTICE = {
@@ -43,7 +24,7 @@ export interface SimChoice {
 
 /**
  * Screen logic for Telecalling: the pure reducer, real or simulated calls through the `Dialer`,
- * search/tab filtering, lead upload and the sample template. Lead state is in memory.
+ * search/tab filtering. The lead queue and call logs come from the server (useTelecallingSync); nothing is made up here.
  *
  * The raw phone number is read from the lead only at the moment of dialling and handed to the
  * dialer; it is never put in the reducer, the call state or a message.
@@ -51,8 +32,13 @@ export interface SimChoice {
 export function useTelecalling(
   dialer: Dialer = defaultDialer,
   sync: TelecallingSyncApi | null = defaultSyncApi,
+  /** Told just before a real call is placed, with the lead's id and name as shown in Telecalling (never the number). */
+  onPlacing?: (lead: { id: string; name: string }) => void,
 ) {
-  const [state, dispatch] = useReducer(telecallingReducer, undefined, createInitialState);
+  // With a server the queue starts empty and is loaded from it; the demo leads are only for a run with no server.
+  const [state, dispatch] = useReducer(telecallingReducer, sync, (api) =>
+    createInitialState(api === null),
+  );
   // The queue and every call log are shared with the server, live (see useTelecallingSync).
   const syncStatus = useTelecallingSync(sync, state, dispatch);
   // Latest state for the async call flow, which must not use the state captured when it started.
@@ -116,13 +102,14 @@ export function useTelecalling(
       if (current.activeCall) dialer.hangUp();
       dispatch({ type: 'startCall', contactId, at: new Date() });
       try {
+        onPlacing?.({ id: contact.id, name: contact.name });
         await dialer.placeCall(cleanNumber(contact.rawPhone), simId);
       } catch {
         dispatch({ type: 'abortCall' });
         setCallNotice(CALL_NOTICE.failed);
       }
     },
-    [dialer],
+    [dialer, onPlacing],
   );
 
   /**
@@ -174,14 +161,18 @@ export function useTelecalling(
     [dialer, dial],
   );
 
-  /** Dial pad: the typed number becomes a lead at the top of the queue and is called. */
+  /**
+   * Dial pad: the typed number becomes a lead at the top of the queue and is called. It is named by its own
+   * number, so that is what the queue and the web show; this is the only place a number is shown - a lead
+   * from an uploaded file is shown by name alone, its number never.
+   */
   const dialNumber = useCallback(
     (typed: string) => {
       const rawPhone = cleanNumber(typed);
       if (rawPhone.length < 3) return;
       const contact: LeadContact = {
         id: `dialled-${Date.now()}`,
-        name: 'Dialled number',
+        name: rawPhone,
         rawPhone,
         maskedPhone: maskPhoneNumber(rawPhone),
         status: 'pending',
@@ -219,50 +210,6 @@ export function useTelecalling(
     [],
   );
   const pressKey = useCallback((key: string) => dispatch({ type: 'pressKey', key }), []);
-  const resetLeads = useCallback(() => dispatch({ type: 'resetLeads' }), []);
-
-  /** Opens the system file picker, then loads the leads or shows the web's error banner. */
-  const uploadLeads = useCallback(async () => {
-    let picked;
-    try {
-      // Only spreadsheet files are offered: .xlsx and .csv (Android also labels a .csv from Excel
-      // as application/vnd.ms-excel). What is picked is checked again after, by name and content.
-      picked = await File.pickFileAsync({ mimeTypes: LEADS_PICKER_MIME_TYPES });
-    } catch {
-      dispatch({ type: 'uploadFailed', message: UPLOAD_MESSAGES.unreadable });
-      return;
-    }
-    if (picked.canceled) return;
-
-    const file = picked.result;
-    const result = await parseLeadsFile({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      text: () => file.text(),
-      arrayBuffer: () => file.arrayBuffer(),
-    });
-    if (result.ok) {
-      dispatch({
-        type: 'loadLeads',
-        contacts: result.contacts,
-        fileName: shownFileName(file.name),
-      });
-    } else {
-      dispatch({ type: 'uploadFailed', message: result.error });
-    }
-  }, []);
-
-  /** Writes the sample template to the cache and opens the system share sheet. */
-  const shareSample = useCallback(async () => {
-    const result = await shareTextFile({
-      fileName: SAMPLE_FILE_NAME,
-      content: buildSampleCsv(),
-      mimeType: 'text/csv',
-      uti: 'public.comma-separated-values-text',
-    });
-    if (!result.ok) dispatch({ type: 'uploadFailed', message: SAMPLE_SHARE_ERROR });
-  }, []);
 
   return {
     state,
@@ -285,8 +232,5 @@ export function useTelecalling(
     toggle,
     setDisposition,
     pressKey,
-    resetLeads,
-    uploadLeads,
-    shareSample,
   };
 }

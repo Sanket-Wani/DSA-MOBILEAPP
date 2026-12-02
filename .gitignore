@@ -21,8 +21,11 @@ coverage/
 *.ipa
 .gradle/
 .kotlin/
+.cxx/
+.externalNativeBuild/
 build/
 local.properties
+*.hprof
 .metro-health-check*
 
 # env and secrets
@@ -43,6 +46,16 @@ credentials.json
 .vscode/*
 !.vscode/extensions.json
 .claude/settings.local.json
+
+# logs and scratch output (build logs, test logs)
+*.log
+build-log.txt
+
+# call recordings and server downloads are customer audio: never committed, wherever a test or tool leaves them
+*.ogg
+*.opus
+dsa-audio/
+dsa_rec_*
 
 # misc
 .DS_Store

@@ -1,4 +1,3 @@
-import { shownFileName } from '@/features/telecalling/useTelecalling';
 import { leadInitials } from '@/features/telecalling/filter';
 import { maskPhoneNumber } from '@/features/telecalling/phone';
 import { formatDuration } from '@/features/telecalling/time';
@@ -67,15 +66,6 @@ describe('leadInitials', () => {
     ['  ', ''],
   ])('%s -> %s', (name, expected) => {
     expect(leadInitials(name)).toBe(expected);
-  });
-});
-
-describe('shownFileName', () => {
-  it('shows a real file name and hides provider ids', () => {
-    expect(shownFileName('leads.csv')).toBe('leads.csv');
-    expect(shownFileName('Leads 2026.XLSX')).toBe('Leads 2026.XLSX');
-    expect(shownFileName('acc=3;doc=encoded=tznfRTXg')).toBe('the selected file');
-    expect(shownFileName('msf:1234')).toBe('the selected file');
   });
 });
 

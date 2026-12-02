@@ -1,5 +1,5 @@
 import { Grip } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -17,8 +17,10 @@ import { CallingQueue } from './components/CallingQueue';
 import { CallScreen } from './components/CallScreen';
 import { DialPad } from './components/DialPad';
 import { DialerStatusRow } from './components/DialerStatusRow';
+import { RecordingsSheet } from './components/RecordingsSheet';
 import { SimPicker } from './components/SimPicker';
 import { dialer as defaultDialer, type Dialer } from './dialer';
+import { collectAndUpload, recorder as defaultRecorder, type Recorder } from './recording';
 import { useTelecalling } from './useTelecalling';
 import type { TelecallingSyncApi } from './useTelecallingSync';
 
@@ -38,8 +40,37 @@ const SCROLL_MARGIN = 12;
 export function TelecallingScreen({
   dialer = defaultDialer,
   sync,
-}: { dialer?: Dialer; sync?: TelecallingSyncApi | null } = {}) {
-  const t = useTelecalling(dialer, sync);
+  recorder = defaultRecorder,
+}: { dialer?: Dialer; sync?: TelecallingSyncApi | null; recorder?: Recorder } = {}) {
+  const recorderHere = recorder.mode === 'native';
+  // Only a call placed from here is recorded into the app: the recorder is told which lead is being called
+  // (id and name as shown here, never the number) right before the call is placed.
+  const onPlacing = useCallback(
+    (lead: { id: string; name: string }) => {
+      if (recorderHere) recorder.noteCall(lead.id, lead.name);
+    },
+    [recorder, recorderHere],
+  );
+  const t = useTelecalling(dialer, sync, onPlacing);
+  const [recordingsOpen, setRecordingsOpen] = useState(false);
+
+  // A call's recording reaches the phone a moment after hang-up: collect it a few seconds after the call
+  // ends, so it is in the list by the time the list is opened.
+  const callRunning = t.state.activeCall !== null;
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    const ended = wasRunning.current && !callRunning;
+    wasRunning.current = callRunning;
+    if (!ended || !recorderHere) return;
+    const timer = setTimeout(() => void collectAndUpload(recorder), 4000);
+    return () => clearTimeout(timer);
+  }, [callRunning, recorder, recorderHere]);
+
+  // When the screen opens (the app's start): read the server's retention period and drop what is past it, and send
+  // anything an earlier call left waiting (for example one made while the server could not be reached).
+  useEffect(() => {
+    if (recorderHere) void collectAndUpload(recorder);
+  }, [recorder, recorderHere]);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [dialPadOpen, setDialPadOpen] = useState(false);
   const scrolledForCall = useRef<string | null>(null);
@@ -89,19 +120,14 @@ export function TelecallingScreen({
           onSearch={t.setSearchQuery}
           filterTab={t.filterTab}
           onFilterTab={t.setFilterTab}
-          uploadedFileName={t.state.uploadedFileName}
-          uploadError={t.state.uploadError}
-          uploadSuccess={t.state.uploadSuccess}
           selectedId={t.state.selectedId}
           callLogs={t.state.callLogs}
           syncStatus={t.syncStatus}
           activeContactId={activeId}
-          onUpload={t.uploadLeads}
-          onSample={t.shareSample}
-          onReset={t.resetLeads}
           onSelect={t.selectContact}
           onCall={startCall}
           onEnd={t.endCall}
+          {...(recorderHere ? { onRecordings: () => setRecordingsOpen(true) } : {})}
         />
 
         {activeCall && !callScreenOpen ? (
@@ -135,6 +161,13 @@ export function TelecallingScreen({
           onChoose={t.chooseSim}
           onCancel={t.cancelSimChoice}
         />
+        {recorderHere ? (
+          <RecordingsSheet
+            visible={recordingsOpen}
+            recorder={recorder}
+            onClose={() => setRecordingsOpen(false)}
+          />
+        ) : null}
       </ScrollView>
 
       {/* A dial pad for any number that is not in the queue. */}

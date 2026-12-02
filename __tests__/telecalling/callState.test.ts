@@ -44,13 +44,10 @@ describe('initial state (web seed)', () => {
     ]);
   });
 
-  it('starts idle with nothing selected and no banners', () => {
+  it('starts idle with nothing selected', () => {
     expect(state).toMatchObject({
       selectedId: null,
       activeCall: null,
-      uploadedFileName: null,
-      uploadError: null,
-      uploadSuccess: null,
     });
   });
 
@@ -293,78 +290,6 @@ describe('selection', () => {
     expect(
       run(createInitialState(), { type: 'select', contactId: 'lead-dummy-4' }).selectedId,
     ).toBe('lead-dummy-4');
-  });
-});
-
-describe('uploading leads', () => {
-  const uploaded: LeadContact[] = [
-    {
-      id: 'u1',
-      name: 'Test A',
-      rawPhone: '9000000001',
-      maskedPhone: '90******01',
-      status: 'pending',
-    },
-    {
-      id: 'u2',
-      name: 'Test B',
-      rawPhone: '9000000002',
-      maskedPhone: '90******02',
-      status: 'pending',
-    },
-  ];
-
-  it('ADDS the uploaded leads: existing contacts, logs, selection and the live call are kept', () => {
-    const before = run(
-      createInitialState(),
-      { type: 'startCall', contactId: 'lead-dummy-1', at: AT },
-      { type: 'uploadFailed', message: 'old error' },
-    );
-    const s = run(before, { type: 'loadLeads', contacts: uploaded, fileName: 'leads.csv' });
-    // Each uploaded lead takes the next place at the end of the queue.
-    expect(s.contacts.slice(0, before.contacts.length)).toEqual(before.contacts);
-    expect(s.contacts.slice(before.contacts.length)).toEqual(
-      uploaded.map((u, i) => ({ ...u, sort: expect.any(Number) as unknown as number })),
-    );
-    expect(s.contacts.at(-1)!.sort).toBeGreaterThan(s.contacts.at(-2)!.sort!);
-    expect(s.contacts).toHaveLength(createInitialState().contacts.length + 2);
-    expect(s.callLogs).toEqual(before.callLogs);
-    expect(s.activeCall).toEqual(before.activeCall);
-    expect(s.selectedId).toBe(before.selectedId);
-    expect(s.uploadedFileName).toBe('leads.csv');
-    expect(s.uploadError).toBeNull();
-    expect(s.uploadSuccess).toBe('Successfully loaded 2 contacts from "leads.csv"!');
-  });
-
-  it('keeps adding on a second upload', () => {
-    const s = run(
-      createInitialState(),
-      { type: 'loadLeads', contacts: uploaded, fileName: 'a.csv' },
-      { type: 'loadLeads', contacts: [{ ...uploaded[0]!, id: 'u3' }], fileName: 'b.csv' },
-    );
-    expect(s.contacts.map((c) => c.id).slice(-3)).toEqual(['u1', 'u2', 'u3']);
-  });
-
-  it('shows an error without touching the queue and clears a previous success', () => {
-    const loaded = run(createInitialState(), {
-      type: 'loadLeads',
-      contacts: uploaded,
-      fileName: 'leads.csv',
-    });
-    const failed = run(loaded, { type: 'uploadFailed', message: 'Bad file' });
-    expect(failed.contacts).toEqual(loaded.contacts);
-    expect(failed.uploadError).toBe('Bad file');
-    expect(failed.uploadSuccess).toBeNull();
-  });
-
-  it('restores the seed data, logs and banners on reset', () => {
-    const s = run(
-      createInitialState(),
-      { type: 'loadLeads', contacts: uploaded, fileName: 'leads.csv' },
-      { type: 'resetLeads' },
-    );
-    expect(s).toEqual(createInitialState());
-    expect(Object.keys(s.callLogs)).toHaveLength(2);
   });
 });
 
